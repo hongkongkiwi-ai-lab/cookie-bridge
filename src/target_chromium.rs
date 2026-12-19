@@ -1,7 +1,6 @@
 //! Writing a cookie set back into a closed Chromium-family profile.
 
 use std::fs;
-use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
@@ -10,7 +9,7 @@ use tempfile::TempDir;
 use crate::browser::{Browser, Family};
 use crate::cdp;
 use crate::cookie::CdpCookie;
-use crate::paths;
+use std::path::{Path, PathBuf};
 use crate::profile;
 
 #[derive(Debug, Clone)]
@@ -49,8 +48,7 @@ pub async fn write_profile(
             profile_path.display()
         );
     }
-    let target_db = paths::cookie_db(profile_path)
-        .with_context(|| format!("no Cookies database under {}", profile_path.display()))?;
+    let target_db = resolve_cookie_db(profile_path);
     let backup = backup_path(&target_db);
     fs::copy(&target_db, &backup)
         .with_context(|| format!("backing up {} to {}", target_db.display(), backup.display()))?;
@@ -69,8 +67,9 @@ pub async fn write_profile(
             backup.display()
         );
     }
-
-    let temp_db = temp.path().join("Default").join("Cookies");
+    
+    let temp_profile = temp.path().join("Default");
+    let temp_db = resolve_cookie_db(&temp_profile);
     fs::copy(&temp_db, &target_db)
         .with_context(|| format!("writing imported cookies back to {}", target_db.display()))?;
     fs::set_permissions(&target_db, permissions).context("restoring cookie file permissions")?;
@@ -88,4 +87,24 @@ fn backup_path(db: &std::path::Path) -> PathBuf {
         .duration_since(UNIX_EPOCH)
         .map_or(0, |duration| duration.as_secs());
     db.with_file_name(format!("Cookies.bak-{stamp}"))
+}
+
+fn resolve_cookie_db(profile_dir: &Path) -> PathBuf {
+    let direct = profile_dir.join("Cookies");
+    if direct.is_file() {
+        return direct;
+    }
+
+    let network_dir = profile_dir.join("Network");
+    let nested = network_dir.join("Cookies");
+    if network_dir.is_dir() && nested.is_file() {
+        return nested;
+    }
+
+    // Fallback padrão para quando o arquivo ainda não existe (criação/cópia)
+    if network_dir.is_dir() {
+        nested
+    } else {
+        direct
+    }
 }
