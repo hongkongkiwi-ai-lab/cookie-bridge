@@ -189,7 +189,26 @@ DITING_BIND=127.0.0.1:8089 DITING_ALLOW_PRIVATE_NETWORK=1 diting
 
 ## MCP
 
-Generic stdio configuration:
+For occasional use, keep the on-demand skill. To restrict a stdio server to
+one site and one direction, supply all three selectors together.
+
+```sh
+cookie-bridge mcp --domain example.com --from chrome --to diting --dry-run
+```
+
+Each call must name that exact host. Parent-domain cookies still follow normal
+browser rules. Omit `from` and `to` on calls to use the pinned selectors.
+Conflicting selectors, custom landing URLs, live CDP options, live tab listings
+and cookie domain listings are rejected. Browser and installed app inventories
+remain available. Use a full profile path for an unambiguous profile.
+For live tabs use the on-demand CLI with a verified target.
+
+`--dry-run` works independently and prevents destination writes and Diting
+session creation even when the client sends `dry_run: false`. It still reads
+the source and may launch Chromium. Remove it only for authorized transfers.
+
+The following generic configurations are unscoped. Add the same arguments
+after `mcp` to restrict them.
 
 ```json
 {

@@ -111,6 +111,18 @@ struct SyncArgs {
 
 #[derive(Debug, Args)]
 struct McpArgs {
+    /// Restrict sync to one exact hostname, with --from and --to
+    #[arg(long, requires_all = ["from", "to"])]
+    domain: Option<String>,
+    /// Pin the source browser or profile (no live CDP)
+    #[arg(long, requires = "domain")]
+    from: Option<String>,
+    /// Pin the destination browser, profile or Diting (no live CDP)
+    #[arg(long, requires = "domain")]
+    to: Option<String>,
+    /// Force every sync to preview only, even if the client requests a write
+    #[arg(long)]
+    dry_run: bool,
     #[command(flatten)]
     runtime: RuntimeArgs,
 }
@@ -321,7 +333,13 @@ async fn sync_command(args: SyncArgs, config_path: Option<&std::path::Path>) -> 
 
 async fn mcp_command(args: McpArgs, config_path: Option<&std::path::Path>) -> Result<()> {
     let (_, settings) = load_settings(config_path, &args.runtime)?;
-    mcp::serve(settings).await
+    let mut server = mcp::CookieBridgeServer::new(settings);
+    if let (Some(domain), Some(from), Some(to)) = (args.domain, args.from, args.to) {
+        server = server.scoped(&domain, from, to)?;
+    }
+    server
+        .serve_stdio(args.dry_run, args.runtime.profile, args.runtime.chromium)
+        .await
 }
 
 async fn doctor_command(args: DoctorArgs, config_path: Option<&std::path::Path>) -> Result<()> {

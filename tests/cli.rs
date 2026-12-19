@@ -200,3 +200,38 @@ fn t3_inventory_is_scoped_and_separate_from_live_pages() {
         .failure()
         .stderr(predicate::str::contains("cannot be used with"));
 }
+
+#[test]
+fn mcp_rejects_partial_or_unsafe_launch_scope() {
+    let home = tempfile::tempdir().unwrap();
+    for args in [
+        vec!["--from", "chrome"],
+        vec!["--to", "diting"],
+        vec!["--domain", "example.com"],
+        vec![
+            "--domain",
+            "*.example.com",
+            "--from",
+            "chrome",
+            "--to",
+            "diting",
+        ],
+        vec![
+            "--domain",
+            "my.1password.com",
+            "--from",
+            "chrome",
+            "--to",
+            "diting",
+        ],
+        vec!["--domain", "example.com", "--from", "cdp", "--to", "diting"],
+        vec!["--domain", "example.com", "--from", "chrome", "--to", " "],
+    ] {
+        bin()
+            .env("HOME", home.path())
+            .arg("mcp")
+            .args(args)
+            .assert()
+            .failure();
+    }
+}

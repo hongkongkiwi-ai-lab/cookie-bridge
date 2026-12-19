@@ -1,6 +1,6 @@
 //! MCP stdio server exposing the sync engine to agent clients.
 
-use anyhow::Result;
+use anyhow::{Result, ensure};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
 use rmcp::transport::stdio;
@@ -8,11 +8,13 @@ use rmcp::{ErrorData, ServerHandler, ServiceExt, tool, tool_handler, tool_router
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
+use std::path::PathBuf;
 
 use crate::browser::{self, Family};
 use crate::cdp;
 use crate::config::Settings;
 use crate::diting::DitingClient;
+use crate::domain::is_blocked;
 use crate::embedded;
 use crate::firefox;
 use crate::profile;
@@ -22,6 +24,39 @@ use crate::sync::{self, SyncRequest};
 #[derive(Debug, Clone)]
 pub struct CookieBridgeServer {
     settings: Settings,
+    scope: Option<Scope>,
+    dry_run: bool,
+    profile: Option<PathBuf>,
+    chromium: Option<PathBuf>,
+}
+
+#[derive(Debug, Clone)]
+struct Scope {
+    domain: String,
+    from: String,
+    to: String,
+}
+
+impl Scope {
+    fn enforce(&self, args: &mut SyncCookiesArgs) -> Result<(), ErrorData> {
+        if args.domain.trim().trim_matches('.').to_ascii_lowercase() != self.domain
+            || args.from.as_ref().is_some_and(|v| v != &self.from)
+            || args.to.as_ref().is_some_and(|v| v != &self.to)
+            || args.url.is_some()
+            || args.source_cdp.is_some()
+            || args.target_cdp.is_some()
+            || args.cdp_target.is_some()
+        {
+            return Err(ErrorData::invalid_params(
+                "sync outside MCP launch scope",
+                None,
+            ));
+        }
+        args.domain.clone_from(&self.domain);
+        args.from = Some(self.from.clone());
+        args.to = Some(self.to.clone());
+        Ok(())
+    }
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -88,7 +123,42 @@ struct ListDomainsArgs {
 impl CookieBridgeServer {
     #[must_use]
     pub fn new(settings: Settings) -> Self {
-        Self { settings }
+        Self {
+            settings,
+            scope: None,
+            dry_run: false,
+            profile: None,
+            chromium: None,
+        }
+    }
+
+    pub fn scoped(mut self, domain: &str, from: String, to: String) -> Result<Self> {
+        let host = domain.trim().trim_matches('.').to_ascii_lowercase();
+        ensure!(
+            !host.is_empty()
+                && host
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+                && !host.contains("..")
+                && url::Host::parse(&host)?.to_string() == host,
+            "expected a single ASCII hostname"
+        );
+        ensure!(
+            !is_blocked(&host, &self.settings.blocked_domains),
+            "domain blocked by policy"
+        );
+        for selector in [&from, &to] {
+            ensure!(
+                !selector.trim().is_empty() && !selector.trim().eq_ignore_ascii_case("cdp"),
+                "scoped MCP requires explicit non-CDP selectors"
+            );
+        }
+        self.scope = Some(Scope {
+            domain: host,
+            from,
+            to,
+        });
+        Ok(self)
     }
 
     #[tool(
@@ -98,18 +168,7 @@ impl CookieBridgeServer {
         &self,
         Parameters(args): Parameters<SyncCookiesArgs>,
     ) -> Result<String, ErrorData> {
-        let request = SyncRequest {
-            domains: vec![args.domain],
-            url: args.url,
-            dry_run: args.dry_run.unwrap_or(false),
-            from: args.from,
-            to: args.to,
-            write_profile: args.write_profile.unwrap_or(false),
-            source_cdp: args.source_cdp,
-            target_cdp: args.target_cdp,
-            cdp_target: args.cdp_target,
-            ..SyncRequest::default()
-        };
+        let request = self.sync_request(args)?;
         let results = sync::run(&self.settings, request)
             .await
             .map_err(mcp_error)?;
@@ -146,6 +205,12 @@ impl CookieBridgeServer {
         &self,
         Parameters(args): Parameters<ListTargetsArgs>,
     ) -> Result<String, ErrorData> {
+        if self.scope.is_some() && args.cdp_url.is_some() {
+            return Err(ErrorData::invalid_params(
+                "live targets disabled by MCP launch scope",
+                None,
+            ));
+        }
         if let Some(base) = args.cdp_url {
             if args.app.is_some() {
                 return Err(ErrorData::invalid_params(
@@ -177,6 +242,12 @@ impl CookieBridgeServer {
         &self,
         Parameters(args): Parameters<ListDomainsArgs>,
     ) -> Result<String, ErrorData> {
+        if self.scope.is_some() {
+            return Err(ErrorData::invalid_params(
+                "domain listing disabled by MCP launch scope",
+                None,
+            ));
+        }
         let include_blocked = args.include_blocked.unwrap_or(false);
         let source = browser::resolve(args.from.as_deref(), None, None).map_err(mcp_error)?;
         let profile_path = source
@@ -206,24 +277,147 @@ impl CookieBridgeServer {
 #[tool_handler]
 impl ServerHandler for CookieBridgeServer {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(
-            ServerCapabilities::builder().enable_tools().build(),
-        )
-        .with_server_info(Implementation::new(env!("CARGO_PKG_NAME"), env!("CARGO_PKG_VERSION")))
-        .with_instructions(
-            "Move browser logins for one named domain. Tools: check_status, list_browsers, list_targets, sync_cookies, list_cookie_domains. Sources: Chromium-family and Firefox-family profiles, or live CDP. Targets: Diting, a closed Chromium-family profile with write_profile=true, or a live CDP app target. 1Password is always blocked. Never sync a site the user did not explicitly name.",
-        )
+        let mut instructions = if let Some(scope) = &self.scope {
+            format!(
+                "Only sync {} with the launch-time source and destination. Omit from, to, url and CDP options. Domain and live tab listings are disabled. Never sync without explicit user authorization.",
+                scope.domain
+            )
+        } else {
+            "Move browser logins for one named domain. Never sync a site the user did not explicitly name. Browser profile writes require write_profile=true and a closed browser.".to_owned()
+        };
+        if self.dry_run {
+            instructions.push_str(" All syncs are dry runs.");
+        }
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new(
+                env!("CARGO_PKG_NAME"),
+                env!("CARGO_PKG_VERSION"),
+            ))
+            .with_instructions(instructions)
     }
 }
 
 pub async fn serve(settings: Settings) -> Result<()> {
-    let server = CookieBridgeServer::new(settings);
-    let service = server.serve(stdio()).await?;
-    tracing::info!("cookie-bridge MCP server listening on stdio");
-    service.waiting().await?;
-    Ok(())
+    CookieBridgeServer::new(settings)
+        .serve_stdio(false, None, None)
+        .await
+}
+
+impl CookieBridgeServer {
+    fn sync_request(&self, mut args: SyncCookiesArgs) -> Result<SyncRequest, ErrorData> {
+        if let Some(scope) = &self.scope {
+            scope.enforce(&mut args)?;
+        }
+        Ok(SyncRequest {
+            source_profile: self.profile.clone(),
+            source_binary: self.chromium.clone(),
+            domains: vec![args.domain],
+            url: args.url,
+            dry_run: self.dry_run || args.dry_run.unwrap_or(false),
+            from: args.from,
+            to: args.to,
+            write_profile: args.write_profile.unwrap_or(false),
+            source_cdp: args.source_cdp,
+            target_cdp: args.target_cdp,
+            cdp_target: args.cdp_target,
+            ..SyncRequest::default()
+        })
+    }
+
+    pub async fn serve_stdio(
+        mut self,
+        dry_run: bool,
+        profile: Option<PathBuf>,
+        chromium: Option<PathBuf>,
+    ) -> Result<()> {
+        self.dry_run = dry_run;
+        self.profile = profile;
+        self.chromium = chromium;
+        let service = self.serve(stdio()).await?;
+        tracing::info!("cookie-bridge MCP server listening on stdio");
+        service.waiting().await?;
+        Ok(())
+    }
 }
 
 fn mcp_error(error: impl std::fmt::Display) -> ErrorData {
     ErrorData::internal_error(error.to_string(), None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::{Config, Overrides};
+
+    fn server() -> CookieBridgeServer {
+        CookieBridgeServer::new(Config::default().resolve(&Overrides::default()).unwrap())
+            .scoped("Example.COM", "chrome".into(), "diting".into())
+            .unwrap()
+    }
+
+    #[test]
+    fn launch_choices_override_defaults_and_force_preview() {
+        let mut server = server();
+        server.dry_run = true;
+        server.profile = Some("test-profile".into());
+        server.chromium = Some("test-binary".into());
+        let args =
+            serde_json::from_value(json!({"domain":"example.com.", "dry_run":false})).unwrap();
+        let request = server.sync_request(args).unwrap();
+        assert_eq!(request.domains, ["example.com"]);
+        assert_eq!(request.from.as_deref(), Some("chrome"));
+        assert_eq!(request.to.as_deref(), Some("diting"));
+        assert_eq!(request.source_profile, server.profile);
+        assert_eq!(request.source_binary, server.chromium);
+        assert!(request.dry_run);
+    }
+
+    #[test]
+    fn rejects_out_of_scope_calls() {
+        let server = server();
+        for (key, value) in [
+            ("domain", "sub.example.com"),
+            ("domain", "other.test"),
+            ("from", "/another/profile"),
+            ("to", "edge"),
+            ("url", "https://sub.example.com/"),
+            ("source_cdp", "endpoint"),
+            ("target_cdp", "endpoint"),
+            ("cdp_target", "tab"),
+        ] {
+            let mut args = json!({"domain":"example.com"});
+            args[key] = json!(value);
+            assert!(
+                server
+                    .sync_request(serde_json::from_value(args).unwrap())
+                    .is_err(),
+                "{key}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn scoped_inventory_rejects_history_and_live_tabs() {
+        let server = server();
+        let domains = serde_json::from_value(json!({})).unwrap();
+        assert_eq!(
+            server
+                .list_cookie_domains(Parameters(domains))
+                .await
+                .unwrap_err()
+                .code
+                .0,
+            -32602
+        );
+        let targets = serde_json::from_value(json!({"cdp_url":"invalid"})).unwrap();
+        assert_eq!(
+            server
+                .list_targets(Parameters(targets))
+                .await
+                .unwrap_err()
+                .code
+                .0,
+            -32602
+        );
+    }
 }

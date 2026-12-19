@@ -3,6 +3,12 @@
 All notable changes to this project are documented here. The format follows
 Keep a Changelog, and the project uses semantic versioning.
 
+## [Unreleased]
+
+- Pin MCP sync to an exact host and direction with `--domain`, `--from` and
+  `--to`. Force previews with `--dry-run`.
+- Honor explicit MCP `--profile` and `--chromium` overrides during sync.
+
 ## [0.5.0] - 2026-12-18
 
 ### Added
