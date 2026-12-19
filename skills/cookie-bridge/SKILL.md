@@ -72,8 +72,11 @@ writes are unsupported.
 
 ## Built-in app browsers (live CDP)
 
-T3 Code, ChatGPT/Codex, Claude, Antigravity, Cursor, Windsurf and VS Code
-embed Chromium browsers. Use an existing user-enabled local endpoint.
+Check `targets --app <id> --json` for app candidates. Examples include
+`t3code`, `codex`, `claude`, `antigravity-ide`, `craft-agents`, `cursor`,
+`windsurf`, `vscode`, `qoder`, `trae`, `conductor`, `superset` and `emdash`.
+A bundle or editor shell alone does not confirm a usable browser page.
+Use an existing user-enabled local endpoint. Webviews require an exact ID.
 Only proceed with a verified target ID and the site the user named.
 
 ```sh
@@ -94,7 +97,9 @@ store (WebKit/Tauri) and cannot be synced this way. Keep debug ports on
 If the user has chosen MCP and the server is already connected, use its tools
 instead of the CLI. For T3 inventory use `list_targets` with `{"app":"t3"}`.
 Keep live page discovery separate. Apply the same site, profile and endpoint
-checks before any write. Do not register a server for routine skill use.
+checks before any write. Scoped MCP can have multiple allowed domains,
+sources and destinations. Select only the one combination the user requested.
+Scoped mode disables live CDP. Do not register a server for routine skill use.
 
 ## Troubleshooting
 
@@ -104,7 +109,7 @@ checks before any write. Do not register a server for routine skill use.
 - `appears to be running`: quit the target browser and retry.
 - `no binary`: pass `--source-binary` or `--target-binary`, or use a profile path.
 - `Safari` permission error: grant Full Disk Access to the terminal/app reading the cookie file.
-- `no live target matches`: open the built-in browser to the site, then run
+- `no unique live target matches`: open the built-in browser to the site, then run
   `targets --cdp-url` and verify the target ID.
 - `refusing <domain>: blocked by policy`: do not bypass; explain to the user.
 

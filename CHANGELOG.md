@@ -5,8 +5,9 @@ Keep a Changelog, and the project uses semantic versioning.
 
 ## [Unreleased]
 
-- Pin MCP sync to an exact host and direction with `--domain`, `--from` and
+- Allow multiple exact hosts, sources and destinations with repeatable MCP flags `--domain`, `--from` and
   `--to`. Force previews with `--dry-run`.
+- Expand macOS agent inventory and launch checks. Require an exact ID for CDP webviews and reject ambiguous page selection.
 - Honor explicit MCP `--profile` and `--chromium` overrides during sync.
 
 ## [0.5.0] - 2026-12-18

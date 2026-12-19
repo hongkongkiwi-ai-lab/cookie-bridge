@@ -139,6 +139,8 @@ For custom profiles:
 
 ### Built-in app browsers
 
+See the [25-product compatibility guide](AGENT-BROWSERS.md) for app IDs, browser workflows and limitations.
+
 Embedded browsers in Electron/VS Code-style apps (T3 Code, Codex, Antigravity,
 Cursor, Windsurf) use Chromium partitions rather than normal profiles. The
 reliable path is a live DevTools endpoint:
@@ -156,12 +158,13 @@ cookie-bridge targets --cdp-url http://127.0.0.1:9222
 
 # 4. Inject cookies from Chrome into the built-in browser page
 cookie-bridge sync --from chrome --to cdp \
-  --target-cdp http://127.0.0.1:9222 --cdp-target github.com github.com
+  --target-cdp http://127.0.0.1:9222 --cdp-target "${TARGET_ID:?verify the target ID first}" github.com
 ```
 
-`--cdp-target` accepts a target id, title or URL substring. If the built-in
-browser is already showing the site, it is selected automatically. Ports are
-examples; use any free local port. Read from a built-in browser with
+Use a verified target ID. IDs take precedence over title and URL matches.
+A webview requires its exact ID. For ordinary pages a unique title or URL
+substring can also select a page. Ambiguous page matches fail.
+Use any free local port. Read from a built-in browser with
 `--from cdp --source-cdp <url>`.
 
 Detected built-in apps include T3 Code, ChatGPT/Codex, Claude, Antigravity,
@@ -189,15 +192,23 @@ DITING_BIND=127.0.0.1:8089 DITING_ALLOW_PRIVATE_NETWORK=1 diting
 
 ## MCP
 
-For occasional use, keep the on-demand skill. To restrict a stdio server to
-one site and one direction, supply all three selectors together.
+For occasional use, keep the on-demand skill. To restrict a stdio server,
+supply all three allowlists together. Repeat each flag for additional choices.
 
 ```sh
-cookie-bridge mcp --domain example.com --from chrome --to diting --dry-run
+cookie-bridge mcp --domain example.com --domain docs.example.org \
+  --from chrome --from firefox --to diting --to edge --dry-run
 ```
 
-Each call must name that exact host. Parent-domain cookies still follow normal
-browser rules. Omit `from` and `to` on calls to use the pinned selectors.
+Each call must name one exact allowed host. Parent-domain cookies still
+follow normal browser rules. Each list is independent, so this example
+permits eight combinations. For different rules per site use separate
+launches. A single allowed source or destination is used by default.
+With multiple choices the caller must specify the corresponding field.
+For example, pass `{"domain":"example.com","from":"firefox","to":"diting"}`.
+Use full profile paths for distinct profiles. Multiple sources cannot
+share a global `--profile` or `--chromium` override.
+
 Conflicting selectors, custom landing URLs, live CDP options, live tab listings
 and cookie domain listings are rejected. Browser and installed app inventories
 remain available. Use a full profile path for an unambiguous profile.

@@ -111,15 +111,15 @@ struct SyncArgs {
 
 #[derive(Debug, Args)]
 struct McpArgs {
-    /// Restrict sync to one exact hostname, with --from and --to
+    /// Allow an exact hostname (repeatable, requires --from and --to)
     #[arg(long, requires_all = ["from", "to"])]
-    domain: Option<String>,
-    /// Pin the source browser or profile (no live CDP)
+    domain: Vec<String>,
+    /// Allow a source browser or profile (repeatable, no live CDP)
     #[arg(long, requires = "domain")]
-    from: Option<String>,
-    /// Pin the destination browser, profile or Diting (no live CDP)
+    from: Vec<String>,
+    /// Allow a destination browser, profile or Diting (repeatable, no live CDP)
     #[arg(long, requires = "domain")]
-    to: Option<String>,
+    to: Vec<String>,
     /// Force every sync to preview only, even if the client requests a write
     #[arg(long)]
     dry_run: bool,
@@ -142,7 +142,7 @@ struct BrowsersArgs {
 
 #[derive(Debug, Args)]
 struct LaunchArgs {
-    /// Built-in app id, e.g. t3code, codex, antigravity, claude, cursor
+    /// Built-in app ID from cookie-bridge targets, e.g. t3code, cursor, qoder
     id: String,
     /// Local `DevTools` port
     #[arg(long, default_value_t = 9222)]
@@ -334,8 +334,8 @@ async fn sync_command(args: SyncArgs, config_path: Option<&std::path::Path>) -> 
 async fn mcp_command(args: McpArgs, config_path: Option<&std::path::Path>) -> Result<()> {
     let (_, settings) = load_settings(config_path, &args.runtime)?;
     let mut server = mcp::CookieBridgeServer::new(settings);
-    if let (Some(domain), Some(from), Some(to)) = (args.domain, args.from, args.to) {
-        server = server.scoped(&domain, from, to)?;
+    if !args.domain.is_empty() {
+        server = server.with_allowlists(args.domain, args.from, args.to)?;
     }
     server
         .serve_stdio(args.dry_run, args.runtime.profile, args.runtime.chromium)
@@ -454,6 +454,12 @@ async fn launch_command(args: &LaunchArgs) -> Result<()> {
                     args.id
                 )
             })?;
+        if target.launch.is_none() {
+            anyhow::bail!(
+                "{} has no supported DevTools launch integration",
+                target.app
+            );
+        }
         let app = target.app_path.as_deref().with_context(|| {
             format!(
                 "no app bundle detected for {}; launch it manually with --remote-debugging-port={}",

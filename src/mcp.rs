@@ -8,6 +8,7 @@ use rmcp::{ErrorData, ServerHandler, ServiceExt, tool, tool_handler, tool_router
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 use crate::browser::{self, Family};
@@ -32,16 +33,37 @@ pub struct CookieBridgeServer {
 
 #[derive(Debug, Clone)]
 struct Scope {
-    domain: String,
-    from: String,
-    to: String,
+    domains: BTreeSet<String>,
+    from: BTreeSet<String>,
+    to: BTreeSet<String>,
 }
 
 impl Scope {
+    fn select(
+        allowed: &BTreeSet<String>,
+        choice: &mut Option<String>,
+        field: &str,
+    ) -> Result<(), ErrorData> {
+        match choice {
+            Some(value) if allowed.contains(value) => Ok(()),
+            Some(_) => Err(ErrorData::invalid_params(
+                "sync outside MCP launch scope",
+                None,
+            )),
+            None if allowed.len() == 1 => {
+                *choice = allowed.first().cloned();
+                Ok(())
+            }
+            None => Err(ErrorData::invalid_params(
+                format!("choose an allowed {field} explicitly"),
+                None,
+            )),
+        }
+    }
+
     fn enforce(&self, args: &mut SyncCookiesArgs) -> Result<(), ErrorData> {
-        if args.domain.trim().trim_matches('.').to_ascii_lowercase() != self.domain
-            || args.from.as_ref().is_some_and(|v| v != &self.from)
-            || args.to.as_ref().is_some_and(|v| v != &self.to)
+        args.domain = args.domain.trim().trim_matches('.').to_ascii_lowercase();
+        if !self.domains.contains(&args.domain)
             || args.url.is_some()
             || args.source_cdp.is_some()
             || args.target_cdp.is_some()
@@ -52,10 +74,8 @@ impl Scope {
                 None,
             ));
         }
-        args.domain.clone_from(&self.domain);
-        args.from = Some(self.from.clone());
-        args.to = Some(self.to.clone());
-        Ok(())
+        Self::select(&self.from, &mut args.from, "from")?;
+        Self::select(&self.to, &mut args.to, "to")
     }
 }
 
@@ -132,31 +152,48 @@ impl CookieBridgeServer {
         }
     }
 
-    pub fn scoped(mut self, domain: &str, from: String, to: String) -> Result<Self> {
-        let host = domain.trim().trim_matches('.').to_ascii_lowercase();
+    pub fn scoped(self, domain: &str, from: String, to: String) -> Result<Self> {
+        self.with_allowlists(vec![domain.to_owned()], vec![from], vec![to])
+    }
+
+    pub fn with_allowlists(
+        mut self,
+        domains: Vec<String>,
+        from: Vec<String>,
+        to: Vec<String>,
+    ) -> Result<Self> {
         ensure!(
-            !host.is_empty()
-                && host
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
-                && !host.contains("..")
-                && url::Host::parse(&host)?.to_string() == host,
-            "expected a single ASCII hostname"
+            !domains.is_empty() && !from.is_empty() && !to.is_empty(),
+            "all three allowlists are required"
         );
-        ensure!(
-            !is_blocked(&host, &self.settings.blocked_domains),
-            "domain blocked by policy"
-        );
-        for selector in [&from, &to] {
+        let mut hosts = BTreeSet::new();
+        for domain in domains {
+            let host = domain.trim().trim_matches('.').to_ascii_lowercase();
+            ensure!(
+                !host.is_empty()
+                    && host
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
+                    && !host.contains("..")
+                    && url::Host::parse(&host)?.to_string() == host,
+                "expected a single ASCII hostname"
+            );
+            ensure!(
+                !is_blocked(&host, &self.settings.blocked_domains),
+                "domain blocked by policy"
+            );
+            hosts.insert(host);
+        }
+        for selector in from.iter().chain(&to) {
             ensure!(
                 !selector.trim().is_empty() && !selector.trim().eq_ignore_ascii_case("cdp"),
                 "scoped MCP requires explicit non-CDP selectors"
             );
         }
         self.scope = Some(Scope {
-            domain: host,
-            from,
-            to,
+            domains: hosts,
+            from: from.into_iter().collect(),
+            to: to.into_iter().collect(),
         });
         Ok(self)
     }
@@ -199,7 +236,7 @@ impl CookieBridgeServer {
     }
 
     #[tool(
-        description = "Review built-in app browsers (T3 Code, Codex, Antigravity, Cursor, Windsurf, PandaCode) and their partitions. With cdp_url, list live page targets at a running app's DevTools endpoint."
+        description = "Review app browser candidates and partitions. With cdp_url, list live pages and webviews on an authorized local DevTools endpoint. Scoped servers disable live discovery."
     )]
     async fn list_targets(
         &self,
@@ -279,8 +316,8 @@ impl ServerHandler for CookieBridgeServer {
     fn get_info(&self) -> ServerConfig {
         let mut instructions = if let Some(scope) = &self.scope {
             format!(
-                "Only sync {} with the launch-time source and destination. Omit from, to, url and CDP options. Domain and live tab listings are disabled. Never sync without explicit user authorization.",
-                scope.domain
+                "Sync one authorized host from {} per call. Choose from and to explicitly when multiple options are allowed. Omit url and CDP options. Domain and live tab listings are disabled. Never sync without explicit user authorization.",
+                scope.domains.iter().cloned().collect::<Vec<_>>().join(", ")
             )
         } else {
             "Move browser logins for one named domain. Never sync a site the user did not explicitly name. Browser profile writes require write_profile=true and a closed browser.".to_owned()
@@ -330,6 +367,16 @@ impl CookieBridgeServer {
         profile: Option<PathBuf>,
         chromium: Option<PathBuf>,
     ) -> Result<()> {
+        if self
+            .scope
+            .as_ref()
+            .is_some_and(|scope| scope.from.len() > 1)
+        {
+            ensure!(
+                profile.is_none() && chromium.is_none(),
+                "multiple sources cannot share --profile or --chromium"
+            );
+        }
         self.dry_run = dry_run;
         self.profile = profile;
         self.chromium = chromium;
@@ -370,6 +417,53 @@ mod tests {
         assert_eq!(request.source_profile, server.profile);
         assert_eq!(request.source_binary, server.chromium);
         assert!(request.dry_run);
+    }
+
+    #[test]
+    fn multiple_choices_must_be_explicit_and_in_the_correct_list() {
+        let server = server()
+            .with_allowlists(
+                vec!["example.com".into(), "Second.test".into()],
+                vec!["chrome".into(), "firefox".into()],
+                vec!["diting".into(), "edge".into()],
+            )
+            .unwrap();
+        let request = |value| server.sync_request(serde_json::from_value(value).unwrap());
+        for domain in ["example.com", "second.test"] {
+            for from in ["chrome", "firefox"] {
+                for to in ["diting", "edge"] {
+                    let result = request(json!({"domain":domain,"from":from,"to":to})).unwrap();
+                    assert_eq!(result.domains, [domain]);
+                    assert_eq!(result.from.as_deref(), Some(from));
+                    assert_eq!(result.to.as_deref(), Some(to));
+                }
+            }
+        }
+        for args in [
+            json!({"domain":"example.com","from":"chrome"}),
+            json!({"domain":"example.com","to":"edge"}),
+            json!({"domain":"example.com","from":"edge","to":"chrome"}),
+            json!({"domain":"sub.second.test","from":"chrome","to":"edge"}),
+        ] {
+            assert!(request(args).is_err());
+        }
+    }
+
+    #[test]
+    fn validates_every_entry_and_collapses_duplicates() {
+        let scoped = |host: &str, source: &str, dest: &str| {
+            server().with_allowlists(
+                vec!["example.com".into(), host.into()],
+                vec!["chrome".into(), source.into()],
+                vec!["edge".into(), dest.into()],
+            )
+        };
+        assert!(scoped("1password.com", "chrome", "edge").is_err());
+        assert!(scoped("example.com", "cdp", "edge").is_err());
+        assert!(scoped("example.com", "chrome", " ").is_err());
+        let server = scoped("EXAMPLE.com.", "chrome", "edge").unwrap();
+        let args = serde_json::from_value(json!({"domain":"example.com"})).unwrap();
+        assert!(server.sync_request(args).is_ok());
     }
 
     #[test]

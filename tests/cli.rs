@@ -89,19 +89,44 @@ fn list_reads_cookie_domains_without_decrypting() {
 
 #[tokio::test]
 async fn mcp_lists_tools_over_stdio() {
+    check_mcp(&[]).await;
+}
+
+#[tokio::test]
+async fn mcp_accepts_repeated_launch_options() {
+    check_mcp(&[
+        "--domain",
+        "example.com",
+        "--domain",
+        "second.test",
+        "--from",
+        "chrome",
+        "--from",
+        "firefox",
+        "--to",
+        "diting",
+        "--to",
+        "edge",
+    ])
+    .await;
+}
+
+async fn check_mcp(scope: &[&str]) {
     let (temp, profile, chromium) = fake_profile();
     let config = temp.path().join("none.toml");
     let mut child = TokioCommand::new(bin_path())
         .env("HOME", temp.path())
-        .args([
-            "--config",
-            config.to_str().unwrap(),
-            "mcp",
-            "--profile",
-            profile.to_str().unwrap(),
-            "--chromium",
-            chromium.to_str().unwrap(),
-        ])
+        .args(["--config", config.to_str().unwrap(), "mcp"])
+        .args(if scope.is_empty() {
+            vec![
+                "--profile",
+                profile.to_str().unwrap(),
+                "--chromium",
+                chromium.to_str().unwrap(),
+            ]
+        } else {
+            scope.to_vec()
+        })
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -132,6 +157,10 @@ async fn mcp_lists_tools_over_stdio() {
         .unwrap();
     assert!(line.contains("\"id\":1"), "{line}");
     let init: serde_json::Value = serde_json::from_str(&line).unwrap();
+    if !scope.is_empty() {
+        let instructions = init["result"]["instructions"].as_str().unwrap();
+        assert!(instructions.contains("example.com, second.test"));
+    }
     let server = &init["result"]["serverInfo"];
     assert_eq!(server["name"], env!("CARGO_PKG_NAME"));
     assert_eq!(server["version"], env!("CARGO_PKG_VERSION"));

@@ -434,7 +434,9 @@ pub async fn live_targets(base: &str) -> Result<Vec<LiveTarget>> {
         bail!("DevTools at {base} returned {}", response.status());
     }
     let mut targets: Vec<LiveTarget> = response.json().await.context("parsing DevTools targets")?;
-    targets.retain(|target| target.kind == "page" && !target.web_socket_url.is_empty());
+    targets.retain(|target| {
+        matches!(target.kind.as_str(), "page" | "webview") && !target.web_socket_url.is_empty()
+    });
     Ok(targets)
 }
 
@@ -446,22 +448,32 @@ pub fn select_live_target<'a>(
     domain: &str,
 ) -> Option<&'a LiveTarget> {
     if let Some(selector) = selector.map(str::trim).filter(|value| !value.is_empty()) {
+        if let Some(target) = targets
+            .iter()
+            .find(|target| target.id.eq_ignore_ascii_case(selector))
+        {
+            return Some(target);
+        }
         let needle = selector.to_ascii_lowercase();
-        return targets.iter().find(|target| {
-            target.id.to_ascii_lowercase() == needle
-                || target.title.to_ascii_lowercase().contains(&needle)
-                || target.url.to_ascii_lowercase().contains(&needle)
+        let mut matches = targets.iter().filter(|target| {
+            target.kind == "page"
+                && (target.title.to_ascii_lowercase().contains(&needle)
+                    || target.url.to_ascii_lowercase().contains(&needle))
         });
+        let first = matches.next()?;
+        return matches.next().is_none().then_some(first);
     }
-    if let Some(target) = targets.iter().find(|target| {
-        url::Url::parse(&target.url)
-            .ok()
-            .and_then(|url| url.host_str().map(str::to_string))
-            .is_some_and(|host| host == domain || host.ends_with(&format!(".{domain}")))
-    }) {
-        return Some(target);
+    let mut matches = targets.iter().filter(|target| {
+        target.kind == "page"
+            && url::Url::parse(&target.url)
+                .ok()
+                .and_then(|url| url.host_str().map(str::to_string))
+                .is_some_and(|host| host == domain || host.ends_with(&format!(".{domain}")))
+    });
+    if let Some(first) = matches.next() {
+        return matches.next().is_none().then_some(first);
     }
-    if targets.len() == 1 {
+    if targets.len() == 1 && targets[0].kind == "page" {
         let target = &targets[0];
         let url = target.url.trim();
         if url.is_empty()
@@ -484,7 +496,7 @@ pub async fn live_get_cookies(
     let targets = live_targets(base).await?;
     let target = select_live_target(&targets, selector, domain).with_context(|| {
         format!(
-            "no live target matches {domain:?}; pass --cdp-target with one of: {}",
+            "no unique live target matches {domain:?}; pass --cdp-target with one of: {}",
             target_list(&targets)
         )
     })?;
@@ -518,7 +530,7 @@ pub async fn live_set_cookies(
     let targets = live_targets(base).await?;
     let target = select_live_target(&targets, selector, domain).with_context(|| {
         format!(
-            "no live target matches {domain:?}; pass --cdp-target with one of: {}",
+            "no unique live target matches {domain:?}; pass --cdp-target with one of: {}",
             target_list(&targets)
         )
     })?;
@@ -600,6 +612,32 @@ mod live_tests {
         ];
         let selected = select_live_target(&targets, Some("T3 Code"), "github.com").unwrap();
         assert_eq!(selected.id, "ui");
+    }
+
+    #[test]
+    fn exact_id_wins_and_ambiguous_matches_fail() {
+        let targets = [
+            target("a", "site b", "https://example.com"),
+            target("b", "site", "https://example.com"),
+        ];
+        assert_eq!(
+            select_live_target(&targets, Some("b"), "example.com")
+                .unwrap()
+                .id,
+            "b"
+        );
+        assert!(select_live_target(&targets, Some("site"), "example.com").is_none());
+        assert!(select_live_target(&targets, None, "example.com").is_none());
+    }
+
+    #[test]
+    fn webview_requires_an_explicit_id() {
+        let mut view = target("view-id", "Editor", "https://example.com");
+        view.kind = "webview".into();
+        let targets = [view];
+        assert!(select_live_target(&targets, None, "example.com").is_none());
+        assert!(select_live_target(&targets, Some("Editor"), "example.com").is_none());
+        assert!(select_live_target(&targets, Some("view-id"), "example.com").is_some());
     }
 
     #[test]

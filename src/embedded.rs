@@ -63,6 +63,62 @@ fn t3_entry(apps: &Path, support: &Path) -> EmbeddedTarget {
     )
 }
 
+// A bundle is only a candidate. A live page must be verified separately.
+fn editor_candidates(apps: &Path, support: &Path) -> Vec<EmbeddedTarget> {
+    [
+        ("antigravity-ide", "Antigravity IDE", "Antigravity IDE"),
+        ("conductor", "Conductor", "Conductor"),
+        ("superset", "Superset", "Superset"),
+        ("emdash", "Emdash", "Emdash"),
+        ("devin", "Devin", "Devin"),
+        ("devin-desktop", "Devin Desktop", "Devin Desktop"),
+        ("craft-agents", "Craft Agents", "Craft Agents"),
+        ("zcode", "ZCode", "ZCode"),
+        ("vscodium", "VSCodium", "VSCodium"),
+        (
+            "vscode-insiders",
+            "Visual Studio Code - Insiders",
+            "Code - Insiders",
+        ),
+        ("kiro", "Kiro", "Kiro"),
+        ("trae", "Trae", "Trae"),
+        ("qoder", "Qoder", "Qoder"),
+        ("windsurf-next", "Windsurf - Next", "Windsurf - Next"),
+        ("positron", "Positron", "Positron"),
+    ]
+    .into_iter()
+    .map(|(id, name, data)| {
+        let mut target = entry(
+            id,
+            name,
+            apps,
+            &support.join(data),
+            None,
+            &format!("cookie-bridge launch {id} --port 9222"),
+        );
+        if target.app_path.is_none() {
+            target.launch = None;
+            target.note = Some("No matching bundle in /Applications.".into());
+            return target;
+        }
+        target.note = Some(
+            "Candidate only. Verify the embedded page on a user-enabled local DevTools endpoint."
+                .into(),
+        );
+        if let Some(path) = &target.app_path
+            && !path
+                .join("Contents/Frameworks/Electron Framework.framework")
+                .is_dir()
+        {
+            target.launch = None;
+            target.note =
+                Some("Electron framework not detected. Launch helper unavailable.".into());
+        }
+        target
+    })
+    .collect()
+}
+
 /// Detect known AI/IDE apps with embedded Chromium browsers.
 #[must_use]
 pub fn detect() -> Vec<EmbeddedTarget> {
@@ -71,15 +127,20 @@ pub fn detect() -> Vec<EmbeddedTarget> {
     };
     let support = home.join("Library").join("Application Support");
     let apps = PathBuf::from("/Applications");
+    let codex = if apps.join("Codex.app").is_dir() {
+        "Codex"
+    } else {
+        "ChatGPT"
+    };
     let mut out = vec![
         t3_entry(&apps, &support),
         entry(
             "codex",
-            "ChatGPT",
+            codex,
             &apps,
             &support.join("Codex"),
             Some("codex-browser-app"),
-            "open -a \"ChatGPT\" --args --remote-debugging-port=9223",
+            &format!(r#"open -a "{codex}" --args --remote-debugging-port=9223"#),
         ),
         entry(
             "claude",
@@ -122,6 +183,12 @@ pub fn detect() -> Vec<EmbeddedTarget> {
             "launch Windsurf with --remote-debugging-port=9226",
         ),
     ];
+    out.extend(editor_candidates(&apps, &support));
+    append_inventory_only(&mut out, &apps, &support);
+    out
+}
+
+fn append_inventory_only(out: &mut Vec<EmbeddedTarget>, apps: &Path, support: &Path) {
     if support.join("JetBrains").is_dir() {
         out.push(EmbeddedTarget {
             id: "jetbrains".to_string(),
@@ -137,22 +204,30 @@ pub fn detect() -> Vec<EmbeddedTarget> {
             ),
         });
     }
-    if apps.join("PandaCode.app").exists() {
-        out.push(EmbeddedTarget {
-            id: "pandacode".to_string(),
-            app: "PandaCode".to_string(),
-            app_path: Some(apps.join("PandaCode.app")),
-            data_dir: Some(support.join("ai.pandacode.desktop")),
-            partition: None,
-            cookie_db: None,
-            launch: None,
-            note: Some(
-                "No Chromium Cookies store found; PandaCode appears to use WebKit/Tauri, so CDP cookie sync is unavailable."
-                    .to_string(),
-            ),
-        });
+    for (id, name, data) in [
+        ("pandacode", "PandaCode", "ai.pandacode.desktop"),
+        ("opencode", "OpenCode", "ai.opencode.desktop"),
+        ("opcode", "opcode", "opcode.asterisk.so"),
+        ("previewcode", "PreviewCode", "com.bps.PreviewCode"),
+    ] {
+        let bundle = apps.join(format!("{name}.app"));
+        if bundle.is_dir() {
+            let dir = support.join(data);
+            out.push(EmbeddedTarget {
+                id: id.into(),
+                app: name.into(),
+                app_path: Some(bundle),
+                data_dir: dir.is_dir().then_some(dir),
+                partition: None,
+                cookie_db: None,
+                launch: None,
+                note: Some(
+                    "Inventory only. No supported Chromium launch integration for this bundle."
+                        .into(),
+                ),
+            });
+        }
     }
-    out
 }
 
 fn entry(
@@ -172,10 +247,7 @@ fn entry(
         .as_ref()
         .and_then(|partition| find_cookie_db(&data_dir.join("Partitions").join(partition)))
         .or_else(|| find_cookie_db(data_dir));
-    let launch = app_path
-        .as_ref()
-        .map(|_| launch.to_string())
-        .or_else(|| Some(launch.to_string()));
+    let launch = Some(launch.to_string());
     EmbeddedTarget {
         id: id.to_string(),
         app: app.to_string(),
@@ -214,6 +286,25 @@ fn find_cookie_db(dir: &Path) -> Option<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn editor_launch_requires_an_electron_bundle() {
+        let root = tempfile::tempdir().unwrap();
+        let bundle = root.path().join("Craft Agents.app");
+        fs::create_dir(&bundle).unwrap();
+        let find = || {
+            editor_candidates(root.path(), root.path())
+                .into_iter()
+                .find(|target| target.matches("craft-agents"))
+                .unwrap()
+        };
+        assert_eq!(find().app_path.as_ref(), Some(&bundle));
+        assert!(find().launch.is_none());
+        fs::create_dir_all(bundle.join("Contents/Frameworks/Electron Framework.framework"))
+            .unwrap();
+        assert!(find().launch.is_some());
+        assert!(find().matches("Craft Agents"));
+    }
 
     #[test]
     fn t3_recognizes_both_bundles_and_keeps_beta_precedence() {
