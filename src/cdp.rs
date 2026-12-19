@@ -134,7 +134,10 @@ fn capture_stderr(child: &mut Child, buffer: Arc<Mutex<String>>) {
             guard.push_str(&line);
             guard.push('\n');
             if guard.len() > 8_192 {
-                let keep = guard.len() - 4_096;
+                let mut keep = guard.len() - 4_096;
+                while !guard.is_char_boundary(keep) {
+                    keep += 1;
+                }
                 guard.drain(..keep);
             }
         }
@@ -155,6 +158,8 @@ async fn wait_for_target(
     stderr: &Arc<Mutex<String>>,
 ) -> Result<String> {
     let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(2))
         .build()
         .context("building DevTools HTTP client")?;
@@ -235,6 +240,7 @@ struct Cdp {
 
 impl Cdp {
     async fn connect(url: &str) -> Result<Self> {
+        crate::domain::local_endpoint(url, &["ws", "wss"])?;
         let (socket, _) = connect_async(url)
             .await
             .with_context(|| format!("connecting to Chromium DevTools at {url}"))?;
@@ -261,8 +267,8 @@ impl Cdp {
                     if value.get("id").and_then(Value::as_u64) != Some(id) {
                         continue;
                     }
-                    if let Some(error) = value.get("error") {
-                        bail!("CDP {method} failed: {error}");
+                    if value.get("error").is_some() {
+                        bail!("CDP {method} failed");
                     }
                     return Ok(value.get("result").cloned().unwrap_or(Value::Null));
                 }
@@ -343,13 +349,19 @@ pub async fn import_cookies(
     .await;
 
     let _ = close_browser(port).await;
-    let _ = tokio::time::timeout(Duration::from_secs(5), child.wait()).await;
-    let _ = child.kill().await;
+    let status = tokio::time::timeout(Duration::from_secs(5), child.wait())
+        .await
+        .context("Chromium did not shut down cleanly")??;
+    if !status.success() {
+        bail!("Chromium import exited with {status}");
+    }
     outcome
 }
 
 async fn close_browser(port: u16) -> Result<()> {
     let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(2))
         .build()?;
     let response = client
@@ -423,8 +435,15 @@ pub struct LiveTarget {
 /// Start apps with `--remote-debugging-port=<port>` and pass
 /// `--cdp-url http://127.0.0.1:<port>`.
 pub async fn live_targets(base: &str) -> Result<Vec<LiveTarget>> {
-    let base = base.trim_end_matches('/');
-    let response = reqwest::Client::new()
+    let parsed = crate::domain::local_endpoint(base, &["http", "https"])?;
+    if parsed.query().is_some() {
+        bail!("unexpected query in DevTools URL");
+    }
+    let base = parsed.as_str().trim_end_matches('/');
+    let response = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()?
         .get(format!("{base}/json/list"))
         .timeout(Duration::from_secs(5))
         .send()
@@ -448,30 +467,25 @@ pub fn select_live_target<'a>(
     domain: &str,
 ) -> Option<&'a LiveTarget> {
     if let Some(selector) = selector.map(str::trim).filter(|value| !value.is_empty()) {
-        if let Some(target) = targets
-            .iter()
-            .find(|target| target.id.eq_ignore_ascii_case(selector))
-        {
+        if let Some(target) = targets.iter().find(|target| target.id == selector) {
             return Some(target);
         }
         let needle = selector.to_ascii_lowercase();
         let mut matches = targets.iter().filter(|target| {
-            target.kind == "page"
-                && (target.title.to_ascii_lowercase().contains(&needle)
-                    || target.url.to_ascii_lowercase().contains(&needle))
+            target.title.to_ascii_lowercase().contains(&needle)
+                || target.url.to_ascii_lowercase().contains(&needle)
         });
         let first = matches.next()?;
-        return matches.next().is_none().then_some(first);
+        return (first.kind == "page" && matches.next().is_none()).then_some(first);
     }
     let mut matches = targets.iter().filter(|target| {
-        target.kind == "page"
-            && url::Url::parse(&target.url)
-                .ok()
-                .and_then(|url| url.host_str().map(str::to_string))
-                .is_some_and(|host| host == domain || host.ends_with(&format!(".{domain}")))
+        url::Url::parse(&target.url)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_string))
+            .is_some_and(|host| host == domain || host.ends_with(&format!(".{domain}")))
     });
     if let Some(first) = matches.next() {
-        return matches.next().is_none().then_some(first);
+        return (first.kind == "page" && matches.next().is_none()).then_some(first);
     }
     if targets.len() == 1 && targets[0].kind == "page" {
         let target = &targets[0];

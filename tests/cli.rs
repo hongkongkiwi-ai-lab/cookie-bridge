@@ -264,3 +264,37 @@ fn mcp_rejects_partial_or_unsafe_launch_scope() {
             .failure();
     }
 }
+
+#[test]
+fn rejects_ambiguous_live_writes_before_opening_a_source() {
+    let home = tempfile::tempdir().unwrap();
+    bin()
+        .env("HOME", home.path())
+        .args([
+            "sync",
+            "--from",
+            "missing-browser",
+            "--to",
+            "cdp",
+            "--target-cdp",
+            "http://127.0.0.1:9222",
+            "example.com",
+            "other.test",
+        ])
+        .assert()
+        .failure()
+        .stderr(predicate::str::contains("exactly one domain"));
+}
+
+#[test]
+fn configured_profile_works_without_autodetection() {
+    let (temp, profile, chromium) = fake_profile();
+    bin()
+        .env("HOME", temp.path())
+        .env("CHROMIUM_PROFILE", profile)
+        .env("CHROMIUM_BIN", chromium)
+        .args(["list", "--json"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("example.com"));
+}

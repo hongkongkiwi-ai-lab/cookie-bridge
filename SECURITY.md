@@ -20,17 +20,18 @@ these boundaries:
 - **Hard blocklist.** `1password.com`, `1passwordusercontent.com`, and
   `agilebits.com` are always excluded, including subdomains. Extra blocked
   domains can be added to config, but the hard list cannot be removed.
-- **No plaintext persistence.** Chromium decrypts cookies in a temporary
-  headless profile. Cookie values are passed in memory to Diting's session
-  creation call and are never printed or written by this tool.
+- **Sensitive storage.** Chromium runs on a temporary copy. Profile writes
+  and backups persist cookie databases. Firefox databases and their backups
+  contain plaintext values. Keep output private because session IDs, domains,
+  profile paths and live URLs can identify a user or grant access.
 - **No encryption-key access.** The tool never reads macOS Keychain entries,
   Linux keyrings, or Windows DPAPI blobs directly.
-- **One-way, temporary sync.** Sessions are disposable snapshots. Logging out of
-  Chromium does not revoke the Diting copy.
-- **Local Diting.** Diting is expected to listen on `127.0.0.1`. Exposing port
+- **One-way, temporary sync.** Sessions are disposable snapshots. Do not assume that signing out
+  in one browser revokes every copy.
+- **Local Diting.** Diting and DevTools require loopback endpoints. Exposing port
   8089 to an untrusted network is outside the supported configuration.
 - **Profile backups.** Chromium and Firefox profile writes require the browser
-  to be closed and create a timestamped backup of the cookie database. Firefox
+  to be closed. Lock checks are best effort. Writes create a unique backup of the cookie database. Firefox
   stores cookie values in plaintext in `cookies.sqlite`.
 - **Safari is read-only.** The source reads `Cookies.binarycookies`; macOS may
   require Full Disk Access. Safari writes are not supported.

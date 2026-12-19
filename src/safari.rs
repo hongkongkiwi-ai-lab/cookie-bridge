@@ -27,6 +27,9 @@ pub fn parse(data: &[u8]) -> Result<Vec<CdpCookie>> {
         bail!("not a Safari binarycookies file");
     }
     let pages = be_u32(data, 4)? as usize;
+    if pages > (data.len() - 8) / 4 {
+        bail!("truncated Safari page table");
+    }
     let mut sizes = Vec::with_capacity(pages);
     let mut cursor = 8;
     for _ in 0..pages {
@@ -41,6 +44,9 @@ pub fn parse(data: &[u8]) -> Result<Vec<CdpCookie>> {
             bail!("truncated Safari cookie page");
         }
         let count = le_u32(data, page_start + 4)? as usize;
+        if count > (size - 8) / 4 {
+            bail!("truncated Safari offset table");
+        }
         let mut offsets = Vec::with_capacity(count);
         for index in 0..count {
             offsets.push(le_u32(data, page_start + 8 + index * 4)? as usize);

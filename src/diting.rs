@@ -33,8 +33,10 @@ pub struct SyncOutcome {
 
 impl DitingClient {
     pub fn new(base: &str) -> Result<Self> {
-        let base = base.trim().trim_end_matches('/').to_string();
+        let base = normalize_base(base)?;
         let http = Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(30))
             .build()
             .context("building Diting HTTP client")?;
@@ -83,7 +85,7 @@ impl DitingClient {
         let status = response.status();
         let body = response.text().await.unwrap_or_default();
         if !status.is_success() {
-            bail!("Diting /session/create returned {status}: {body}");
+            bail!("Diting /session/create returned {status}");
         }
         let created: CreatedSession =
             serde_json::from_str(&body).context("parsing Diting /session/create response")?;
@@ -170,9 +172,9 @@ fn url_escape(value: &str) -> String {
 
 /// Parse a Diting URL and return a normalised base. Used by tests and callers.
 pub fn normalize_base(value: &str) -> Result<String> {
-    let parsed = url::Url::parse(value).context("invalid Diting URL")?;
-    if !matches!(parsed.scheme(), "http" | "https") {
-        bail!("Diting URL must be http or https");
+    let parsed = crate::domain::local_endpoint(value, &["http", "https"])?;
+    if parsed.query().is_some() {
+        bail!("unexpected query in Diting URL");
     }
     Ok(parsed.as_str().trim_end_matches('/').to_string())
 }
@@ -188,6 +190,7 @@ mod tests {
             "http://127.0.0.1:8089"
         );
         assert!(normalize_base("ftp://example.com").is_err());
+        assert!(DitingClient::new("https://example.com").is_err());
     }
 
     #[test]

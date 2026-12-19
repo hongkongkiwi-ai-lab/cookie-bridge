@@ -4,7 +4,6 @@ use std::path::PathBuf;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
-use rusqlite::backup::Backup;
 use rusqlite::types::Value;
 use rusqlite::{Connection, OpenFlags, params_from_iter};
 use serde::Serialize;
@@ -42,24 +41,11 @@ pub fn write_profile(browser: &Browser, cookies: &[CdpCookie]) -> Result<Firefox
         bail!("no cookies.sqlite under {}", profile.display());
     }
 
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_secs());
-    let backup = profile.join(format!("cookies.sqlite.bak-{stamp}"));
-    {
-        let source = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY)
-            .with_context(|| format!("opening {}", db.display()))?;
-        let mut destination =
-            Connection::open(&backup).with_context(|| format!("creating {}", backup.display()))?;
-        let backup_op =
-            Backup::new(&source, &mut destination).context("starting Firefox backup")?;
-        backup_op
-            .run_to_completion(64, Duration::from_millis(10), None)
-            .context("backing up Firefox cookies")?;
-    }
-
-    let conn = Connection::open(&db).with_context(|| format!("opening {}", db.display()))?;
-    conn.busy_timeout(Duration::from_secs(5))?;
+    let backup = crate::profile::backup_db(&db)?;
+    let mut database = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    database.busy_timeout(Duration::from_secs(5))?;
+    let conn = database.transaction()?;
+    let scale = crate::firefox::expiry_scale(&conn)?;
     let columns = table_columns(&conn)?;
     let now_micros = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -83,25 +69,7 @@ pub fn write_profile(browser: &Browser, cookies: &[CdpCookie]) -> Result<Firefox
             "path",
             "expiry",
         ];
-        if columns.contains("lastAccessed") {
-            names.push("lastAccessed");
-        }
-        if columns.contains("creationTime") {
-            names.push("creationTime");
-        }
-        if columns.contains("isSecure") {
-            names.push("isSecure");
-        }
-        if columns.contains("isHttpOnly") {
-            names.push("isHttpOnly");
-        }
-        if columns.contains("sameSite") {
-            names.push("sameSite");
-        }
-        if columns.contains("rawSameSite") {
-            names.push("rawSameSite");
-        }
-        let values = vec![
+        let mut values = vec![
             Value::Text(String::new()),
             Value::Text(cookie.name.clone()),
             Value::Text(cookie.value.clone()),
@@ -110,18 +78,24 @@ pub fn write_profile(browser: &Browser, cookies: &[CdpCookie]) -> Result<Firefox
             Value::Integer(if cookie.session {
                 0
             } else {
-                cookie.expires.max(0.0) as i64
+                (cookie.expires.max(0.0) * scale) as i64
             }),
-            Value::Integer(now_micros),
-            Value::Integer(now_micros),
-            Value::Integer(i64::from(cookie.secure)),
-            Value::Integer(i64::from(cookie.http_only)),
-            Value::Integer(same_site(cookie.same_site.as_str())),
-            Value::Integer(same_site(cookie.same_site.as_str())),
         ];
-        // Values are positional, so trim to the number of selected columns.
+        let site = same_site(&cookie.same_site);
+        for (name, value) in [
+            ("lastAccessed", now_micros),
+            ("creationTime", now_micros),
+            ("isSecure", i64::from(cookie.secure)),
+            ("isHttpOnly", i64::from(cookie.http_only)),
+            ("sameSite", site),
+            ("rawSameSite", site),
+        ] {
+            if columns.contains(name) {
+                names.push(name);
+                values.push(Value::Integer(value));
+            }
+        }
         let count = names.len();
-        let values = &values[..count];
         let placeholders = vec!["?"; count].join(",");
         conn.execute(
             "DELETE FROM moz_cookies WHERE originAttributes = '' AND name = ? AND host = ? AND path = ?",
@@ -139,7 +113,7 @@ pub fn write_profile(browser: &Browser, cookies: &[CdpCookie]) -> Result<Firefox
         written += 1;
     }
 
-    // Verify by name, then checkpoint any WAL writes into the main database.
+    // Check keys in the default container before committing the batch.
     for cookie in cookies {
         let check_path = if cookie.path.is_empty() {
             "/"
@@ -147,7 +121,7 @@ pub fn write_profile(browser: &Browser, cookies: &[CdpCookie]) -> Result<Firefox
             &cookie.path
         };
         let present: i64 = conn.query_row(
-            "SELECT count(*) FROM moz_cookies WHERE name = ? AND host = ? AND path = ?",
+            "SELECT count(*) FROM moz_cookies WHERE originAttributes = '' AND name = ? AND host = ? AND path = ?",
             rusqlite::params![cookie.name, cookie.domain, check_path],
             |row| row.get(0),
         )?;
@@ -155,8 +129,10 @@ pub fn write_profile(browser: &Browser, cookies: &[CdpCookie]) -> Result<Firefox
             missing.push(cookie.name.clone());
         }
     }
-    let _ = conn.execute_batch("PRAGMA wal_checkpoint(TRUNCATE);");
-    drop(conn);
+    if browser.is_running() || !missing.is_empty() {
+        bail!("Firefox opened or verification failed, rolling back profile changes");
+    }
+    conn.commit()?;
 
     Ok(FirefoxWrite {
         profile: profile.to_path_buf(),
@@ -178,10 +154,10 @@ fn table_columns(conn: &Connection) -> Result<std::collections::HashSet<String>>
 
 fn same_site(value: &str) -> i64 {
     match value {
-        "None" => 1,
-        "Lax" => 2,
-        "Strict" => 3,
-        _ => 0,
+        "None" => 0,
+        "Lax" => 1,
+        "Strict" => 2,
+        _ => 256,
     }
 }
 
@@ -234,7 +210,12 @@ mod tests {
             source_scheme: "Secure".into(),
             source_port: 443,
         };
-        let result = write_profile(&browser, &[cookie]).unwrap();
+        let db = Connection::open(profile.join("cookies.sqlite")).unwrap();
+        db.execute_batch(
+            "ALTER TABLE moz_cookies DROP COLUMN lastAccessed; PRAGMA user_version=16;",
+        )
+        .unwrap();
+        let result = write_profile(&browser, std::slice::from_ref(&cookie)).unwrap();
         assert_eq!(result.written, 1);
         assert!(result.backup.is_file());
         let conn = Connection::open(profile.join("cookies.sqlite")).unwrap();
@@ -247,6 +228,22 @@ mod tests {
             .unwrap();
         assert_eq!(value, "ok");
         assert_eq!(secure, 1);
+        let second = write_profile(&browser, std::slice::from_ref(&cookie)).unwrap();
+        assert_ne!(result.backup, second.backup);
+        let attributes: (i64, i64) = db
+            .query_row("SELECT expiry,sameSite FROM moz_cookies", [], |r| {
+                Ok((r.get(0)?, r.get(1)?))
+            })
+            .unwrap();
+        assert_eq!(attributes, (1_900_000_000_000, 1));
+        db.execute_batch("CREATE TRIGGER reject BEFORE INSERT ON moz_cookies BEGIN SELECT RAISE(ABORT,'test'); END;").unwrap();
+        assert!(write_profile(&browser, &[cookie]).is_err());
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM moz_cookies", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            1
+        );
         drop(temp);
     }
 }

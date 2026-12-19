@@ -1,8 +1,7 @@
 //! Writing a cookie set back into a closed Chromium-family profile.
 
-use std::fs;
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use tempfile::TempDir;
@@ -51,13 +50,7 @@ pub async fn write_profile(
     }
     let target_db = paths::cookie_db(profile_path)
         .with_context(|| format!("no Cookies database under {}", profile_path.display()))?;
-    let backup = backup_path(&target_db);
-    fs::copy(&target_db, &backup)
-        .with_context(|| format!("backing up {} to {}", target_db.display(), backup.display()))?;
-    let permissions = fs::metadata(&target_db)
-        .context("reading target cookie permissions")?
-        .permissions();
-
+    let backup = profile::backup_db(&target_db)?;
     let temp = TempDir::new().context("creating temporary target profile")?;
     profile::copy_profile(profile_path, temp.path())?;
     let report = cdp::import_cookies(binary, temp.path(), cookies, timeout).await?;
@@ -70,10 +63,15 @@ pub async fn write_profile(
         );
     }
 
-    let temp_db = temp.path().join("Default").join("Cookies");
-    fs::copy(&temp_db, &target_db)
-        .with_context(|| format!("writing imported cookies back to {}", target_db.display()))?;
-    fs::set_permissions(&target_db, permissions).context("restoring cookie file permissions")?;
+    let staged = temp.path().join("Default");
+    let temp_db = staged.join(target_db.strip_prefix(profile_path)?);
+    if !temp_db.is_file()
+        || (staged.join("Cookies").exists() && staged.join("Network/Cookies").exists())
+        || !report.missing.is_empty()
+    {
+        bail!("incomplete or ambiguous Chromium import, original profile unchanged");
+    }
+    profile::copy_db(&temp_db, &target_db)?;
 
     Ok(ProfileWrite {
         profile: profile_path.to_path_buf(),
@@ -81,11 +79,4 @@ pub async fn write_profile(
         written: report.written,
         missing: report.missing,
     })
-}
-
-fn backup_path(db: &std::path::Path) -> PathBuf {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |duration| duration.as_secs());
-    db.with_file_name(format!("Cookies.bak-{stamp}"))
 }

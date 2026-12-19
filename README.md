@@ -12,9 +12,32 @@
 
 </div>
 
-`cookie-bridge` copies cookies for a site you name from one browser into a
-Diting session or another Chromium-family profile. You log in normally in the
-source browser; the target gets a scoped, temporary or backed-up copy.
+Cookie Bridge copies cookies for explicitly named sites between your own local
+browsers, or into a new [Diting](https://github.com/yinnho/diting) session.
+It runs as a CLI, an [on-demand skill](#install-the-skill-for-t3-code-with-codex)
+or an optional [MCP server](#mcp). A copy is a snapshot. It does not keep
+profiles synchronized or guarantee that the site will accept the login.
+
+**Treat cookies as credentials.** Use a disposable test account and a site
+you control. Avoid email, banking, admin and password-manager accounts.
+Keep output private, especially session IDs, site names and tab URLs.
+
+## Quick start
+
+After [installing the binary](#install), check the available profiles.
+Replace `example.com` with your authorized test site and `firefox` with
+the desired source ID.
+
+```sh
+cookie-bridge --version
+cookie-bridge browsers
+cookie-bridge sync --from firefox --to diting --dry-run example.com
+```
+
+The preview prints names and counts without creating a Diting session.
+It still reads credentials. Chromium sources can launch a temporary browser
+and navigate to the site. For an inventory without cookie access, use
+`cookie-bridge targets --app t3 --json` to check app paths.
 
 ## Browser support
 
@@ -24,52 +47,50 @@ source browser; the target gets a scoped, temporary or backed-up copy.
 | Firefox | Firefox, Zen, LibreWolf, Waterfox, Mullvad Browser | Yes | Yes, when closed |
 | WebKit | Safari | Read-only source (Full Disk Access required) | No |
 | WebKit | Orion | No | No |
-| Agent engine | Diting | Yes | Yes |
-| Embedded / Electron | T3 Code, ChatGPT/Codex, Claude, Antigravity, Cursor, Windsurf, VS Code | Yes, via live CDP | Yes, via live CDP |
+| Agent engine | Diting | No | New session |
+| Embedded / Electron | T3 Code, ChatGPT/Codex, Claude, Antigravity, Cursor, Windsurf, VS Code | Compatible local CDP pages | Compatible local CDP pages |
 | Embedded / JCEF | JetBrains IDEs | No (needs JetBrains JVM options) | No |
 | Embedded / WebKit | PandaCode | No Chromium cookie store detected | No |
 | Custom | Any standard Chromium profile | Yes | Yes, with `--target-profile` |
 
-Most AI browsers are Chromium-based. Arc, Atlas, Comet and Dia are auto-detected
-when their profiles exist; otherwise pass `--from`/`--source-profile` or
-`--to`/`--target-profile` with the profile directory. Chromium targets use the
-browser's own binary, so its Keychain/DPAPI/libsecret key is respected.
+Discovery varies by platform. The [coding agent browser guide](AGENT-BROWSERS.md)
+covers 25 products and distinguishes app inventory from live page access.
+Browser IDs refer to local profiles. Embedded apps use the separate
+[DevTools workflow](#built-in-app-browsers).
 
 ## Security first
 
-Cookies are bearer credentials. A session cookie can let its holder act as you
-without your password or 2FA.
+- Cookie Bridge blocks `1password.com`, `1passwordusercontent.com`,
+  `agilebits.com` and their subdomains. Configured blocks are additive.
+- A named host includes its own cookies and applicable parent-domain
+  cookies. Host-only cookies stay on their exact host. A parent-domain
+  cookie can still grant access across sibling sites in the destination.
+- Quit the destination browser before profile writes. Lock detection is
+  best effort. Protect backups like the original database. Firefox stores
+  plaintext values. Live DevTools writes have no backup.
+- Use trusted local binaries. Keep Diting and DevTools on loopback.
+  Anyone with access to the debugging endpoint may control its browser.
 
-- **1Password, `1passwordusercontent.com`, and `agilebits.com` are hard-blocked.**
-  They cannot be exported even if requested.
-- Only domains you explicitly name are exported. There is no "sync all" mode.
-- Cookie values are never printed or logged by the sync path.
-- Writing to a browser profile requires `--write-profile`, a **closed** browser,
-  and creates a timestamped `Cookies.bak-*` backup first.
-- Diting should stay bound to `127.0.0.1`. Do not expose its port.
-- Do not sync email, banking, admin, or password-manager sessions.
-
-See [SECURITY.md](SECURITY.md) for the full model.
+See [SECURITY.md](SECURITY.md) for the threat model.
 
 ## Install
 
-Requirements:
+Download the [latest release](https://github.com/hongkongkiwi-ai-lab/cookie-bridge/releases/latest)
+archive for your OS and CPU plus `SHA256SUMS`. Compare the archive digest
+with the matching entry before extracting it. Use `shasum -a 256` on macOS,
+`sha256sum` on Linux or `Get-FileHash` in PowerShell. Put the executable on
+your PATH. The separate skill archive contains instructions only.
 
-- A Chromium-family or Firefox-family browser profile
-- [Diting](https://github.com/yinnho/diting) reachable at
-  `http://127.0.0.1:8089` for the Diting target
-- Rust 1.89+ to build from source
-
-```sh
-cargo install --git https://github.com/hongkongkiwi-ai-lab/cookie-bridge --locked
-```
-
-Or from a clone:
+Alternatively, build with stable Rust from a checkout or install a tagged version.
 
 ```sh
-cargo build --release --locked
-./target/release/cookie-bridge --help
+cargo install --git https://github.com/hongkongkiwi-ai-lab/cookie-bridge --tag v0.6.0 --locked
+# From a local checkout
+cargo install --path . --locked
 ```
+
+Only Diting transfers require a running Diting service. The default address
+is `http://127.0.0.1:8089`.
 
 ## Install the skill for T3 Code with Codex
 
@@ -98,44 +119,42 @@ intended Preview tab. See [built-in app browsers](#built-in-app-browsers).
 
 ## Use
 
+Specify the source and destination for each transfer. If omitted, the CLI
+uses a configured source or the first available profile and targets Diting.
+Use a full profile path when more than one profile could match.
+
 ```sh
-# See what is installed and which profiles are usable
-cookie-bridge browsers
-
-# Chrome → a fresh Diting session
-cookie-bridge sync --from chrome --to diting github.com
-
-# Chrome → Edge, with Edge closed
-cookie-bridge sync --from chrome --to edge --write-profile github.com
-
-# Firefox → Chromium profile
-cookie-bridge sync --from firefox --to chromium --write-profile example.com
-
-# Chrome → Firefox profile, with Firefox closed
-cookie-bridge sync --from chrome --to firefox --write-profile github.com
-
-# Safari → Diting (Full Disk Access required)
-cookie-bridge sync --from safari --to diting github.com
-
-# Inspect cookie names/counts without writing anything
-cookie-bridge sync --from arc --dry-run github.com
-
-# Cookie-domain metadata only, no values
-cookie-bridge list --from firefox
-
-# Health and detected paths
+# Inspect domain metadata. This reveals browsing destinations.
+cookie-bridge list --from firefox --json
 cookie-bridge doctor
 
-# Create a config file
-cookie-bridge config --init
+# Create a Diting session after reviewing the dry run.
+cookie-bridge sync --from firefox --to diting example.com
+
+# Close the destination first. Save the backup path printed after the write.
+cookie-bridge sync --from chrome --to firefox --write-profile example.com
+cookie-bridge sync --from firefox --to edge --write-profile example.com
 ```
 
-`--from` accepts a browser id (`chrome`, `edge`, `firefox`, `arc`, `atlas`,
-`comet`, `dia`, `brave`, `vivaldi`, `opera`, `chromium`, `zen`, ...) or a profile
-path. `--to` defaults to `diting`; any other value is a Chromium-family browser
-id or profile path.
+### Custom profiles
 
-For custom profiles:
+```sh
+cookie-bridge sync --from chrome --profile "/path/to/source/Default" \
+  --to edge --target-profile "/path/to/target/Default" \
+  --write-profile --dry-run example.com
+```
+
+For a profile preview, `--write-profile` acknowledges the target type.
+`--dry-run` still prevents the write. Use `--chromium` and `--target-binary`
+for custom Chromium executables. Pass either a profile path as the selector
+or a browser ID with a profile override.
+
+The CLI accepts several named domains for Diting and closed profiles.
+A live destination accepts one. A custom `--url` must use HTTP or HTTPS
+on the exact requested host and requires one domain. Use `--json` for
+per-domain results. Check `error`, `verified` and `missing`. A failed
+Diting creation returns a nonzero status even if another domain succeeded.
+A name check does not establish that the site accepted a login.
 
 ### Built-in app browsers
 
@@ -158,37 +177,19 @@ cookie-bridge targets --cdp-url http://127.0.0.1:9222
 
 # 4. Inject cookies from Chrome into the built-in browser page
 cookie-bridge sync --from chrome --to cdp \
-  --target-cdp http://127.0.0.1:9222 --cdp-target "${TARGET_ID:?verify the target ID first}" github.com
+  --target-cdp http://127.0.0.1:9222 --cdp-target "${TARGET_ID:?verify the target ID first}" example.com
 ```
 
 Use a verified target ID. IDs take precedence over title and URL matches.
 A webview requires its exact ID. For ordinary pages a unique title or URL
 substring can also select a page. Ambiguous page matches fail.
-Use any free local port. Read from a built-in browser with
+Choose an unused local port. Read from a built-in browser with
 `--from cdp --source-cdp <url>`.
 
-Detected built-in apps include T3 Code, ChatGPT/Codex, Claude, Antigravity,
-Cursor, Windsurf and VS Code. JetBrains IDEs use JCEF and need JetBrains-specific
-debug options. PandaCode has no Chromium cookie store detected (WebKit/Tauri).
-Keep debugging ports bound to `127.0.0.1` and close the app when finished.
-
-```sh
-cookie-bridge sync \
-  --from /path/to/source/Default \
-  --source-binary /Applications/Chromium.app/Contents/MacOS/Chromium \
-  --to /path/to/target/Default \
-  --target-binary /Applications/Chromium.app/Contents/MacOS/Chromium \
-  --write-profile github.com
-```
-
-A browser target refuses to run while that browser is open. Quit it first. The
-original cookie database is backed up next to the profile before the write.
-
-Start Diting with private-network access if you need localhost/LAN sessions:
-
-```sh
-DITING_BIND=127.0.0.1:8089 DITING_ALLOW_PRIVATE_NETWORK=1 diting
-```
+The launch helper is macOS-only. Skip relaunch if the intended app already
+has a user-enabled loopback endpoint. Never quit someone else's active
+session. An app shell alone is insufficient. Close the debugging session
+when finished.
 
 ## MCP
 
@@ -218,33 +219,23 @@ For live tabs use the on-demand CLI with a verified target.
 session creation even when the client sends `dry_run: false`. It still reads
 the source and may launch Chromium. Remove it only for authorized transfers.
 
-The following generic configurations are unscoped. Add the same arguments
-after `mcp` to restrict them.
+Example stdio client configuration for a single host and a forced preview.
 
 ```json
 {
   "mcpServers": {
     "cookie-bridge": {
       "command": "cookie-bridge",
-      "args": ["mcp"]
+      "args": ["mcp", "--domain", "example.com", "--from", "firefox", "--to", "diting", "--dry-run"]
     }
   }
 }
 ```
 
-OpenCode-style local entry:
-
-```json
-{
-  "mcp": {
-    "cookie-bridge": {
-      "type": "local",
-      "command": ["cookie-bridge", "mcp"],
-      "enabled": true
-    }
-  }
-}
-```
+Launching bare `cookie-bridge mcp` keeps the legacy unscoped behavior.
+It allows client-selected profiles, live endpoints and inventory calls.
+Use only with a trusted client. Allowlisting controls sync requests and
+does not hide installed browser names, paths or app inventory.
 
 Tools:
 
@@ -253,11 +244,11 @@ Tools:
 | `check_status` | Diting health, detected browsers, blocklist |
 | `list_browsers` | Installed source/target candidates |
 | `list_targets` | Built-in app browsers and partitions; with `cdp_url`, live page targets |
-| `sync_cookies` | `domain`, optional `from`, `to`, `write_profile`, `source_cdp`, `target_cdp`, `cdp_target`, `dry_run` |
+| `sync_cookies` | `domain`, optional `url`, `from`, `to`, `write_profile`, `source_cdp`, `target_cdp`, `cdp_target`, `dry_run` |
 | `list_cookie_domains` | Domain/count metadata, no values |
 
 The MCP server never writes a profile unless `write_profile: true` is passed, and
-it still refuses a running browser.
+checks for browser locks before writes.
 
 ## How it works
 
@@ -272,16 +263,16 @@ it still refuses a running browser.
 ### Firefox source and target
 
 Reads and writes `moz_cookies` in the profile's `cookies.sqlite`. Firefox stores
-values in plaintext. The browser must be closed for writes; the original
-database is backed up first.
+values in plaintext. Only the default cookie container is transferred.
+Writes use a transaction and a separate SQLite backup.
 
 ### Chromium target
 
-1. Refuses if the target browser is running.
+1. Checks for a browser lock.
 2. Backs up the target `Cookies` database.
 3. Launches the target browser headless on a temporary profile copy and writes
    cookies via CDP.
-4. Closes the browser gracefully, then copies the updated database back.
+4. Checks the import and browser exit before copying the SQLite database back.
 
 ### Safari source
 
@@ -322,22 +313,20 @@ chromium_timeout_secs = 15
 Environment overrides: `DITING_URL`, `CHROMIUM_BIN`, `CHROMIUM_PROFILE`,
 `COOKIE_BRIDGE_CONFIG`. The legacy `DITING_COOKIE_SYNC_CONFIG` is still read.
 
-The hard blocklist cannot be disabled. Extra blocked domains are additive.
+The CLI uses Chromium defaults for `sync` and `list` when `--from` is omitted.
+An explicit source takes precedence. MCP uses its explicit launch options
+for source overrides. A malformed blocklist entry stops configuration loading.
 
-## Limitations
+## Troubleshooting
 
-- Safari is a read-only source and usually needs Full Disk Access.
-- Firefox targets work only while Firefox is closed; the cookie DB is backed up.
-- Profile writes are Chromium/Firefox only. Safari and Orion targets are not supported.
-- Built-in app browsers require relaunching the app with
-  `--remote-debugging-port`; the app must expose a CDP page target for the
-  embedded browser.
-- A running app may be single-instance. Quit it before relaunching with
-  debugging enabled.
-- Headless support varies by AI browser. If a target cannot launch headlessly,
-  use a Chromium profile, a live CDP target, or the Diting target.
-- Cookie values are snapshots; logging out of the source does not revoke the
-  target copy.
+| Symptom | What to check |
+|---|---|
+| No cookies found | Check the exact profile, host, expiry and Firefox container. Some sites use storage outside cookies. |
+| Browser appears to be running | Quit it normally and retry. Do not delete profile locks. |
+| No unique live target | Open the embedded page and verify its exact ID in the local target list. |
+| Profile write failed | Keep the browser closed. Preserve the database and backup before attempting recovery. |
+| Safari access denied | Check macOS Full Disk Access for the terminal. |
+| Site still asks for sign-in | Use normal sign-in. Session cookies may not survive a browser restart and sites can bind sessions to a device. |
 
 ## Development
 

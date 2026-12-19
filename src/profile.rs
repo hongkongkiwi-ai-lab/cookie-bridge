@@ -33,11 +33,34 @@ pub fn copy_profile(profile: &Path, user_data_dir: &Path) -> Result<()> {
     let default_dir = user_data_dir.join("Default");
     fs::create_dir_all(&default_dir)
         .with_context(|| format!("creating {}", default_dir.display()))?;
-    let destination = default_dir.join("Cookies");
+    let destination = default_dir.join(source.strip_prefix(profile)?);
+    fs::create_dir_all(destination.parent().context("missing cookie directory")?)?;
+    copy_db(&source, &destination)?;
+    fs::copy(&local_state, user_data_dir.join("Local State"))
+        .with_context(|| format!("copying {} to temporary profile", local_state.display()))?;
+    Ok(())
+}
 
-    let source_conn = Connection::open_with_flags(&source, OpenFlags::SQLITE_OPEN_READ_ONLY)
+pub(crate) fn backup_db(source: &Path) -> Result<std::path::PathBuf> {
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_secs();
+    let name = source
+        .file_name()
+        .context("missing database name")?
+        .to_string_lossy();
+    let tmp = tempfile::Builder::new()
+        .prefix(&format!("{name}.bak-{stamp}-"))
+        .tempfile_in(source.parent().context("missing profile directory")?)?
+        .into_temp_path();
+    copy_db(source, &tmp)?;
+    Ok(tmp.keep()?)
+}
+
+pub(crate) fn copy_db(source: &Path, destination: &Path) -> Result<()> {
+    let source_conn = Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .with_context(|| format!("opening {}", source.display()))?;
-    let mut destination_conn = Connection::open(&destination)
+    let mut destination_conn = Connection::open(destination)
         .with_context(|| format!("creating {}", destination.display()))?;
     {
         let backup = Backup::new(&source_conn, &mut destination_conn)
@@ -46,11 +69,6 @@ pub fn copy_profile(profile: &Path, user_data_dir: &Path) -> Result<()> {
             .run_to_completion(64, Duration::from_millis(10), None)
             .context("copying the cookie database")?;
     }
-    drop(destination_conn);
-    drop(source_conn);
-
-    fs::copy(&local_state, user_data_dir.join("Local State"))
-        .with_context(|| format!("copying {} to temporary profile", local_state.display()))?;
     Ok(())
 }
 
@@ -133,6 +151,17 @@ mod tests {
             .find(|d| d.domain == "1password.com")
             .unwrap();
         assert!(blocked.blocked);
+    }
+
+    #[test]
+    fn preserves_network_layout() {
+        let temp = make_profile();
+        let profile = temp.path().join("Default");
+        fs::create_dir(profile.join("Network")).unwrap();
+        fs::rename(profile.join("Cookies"), profile.join("Network/Cookies")).unwrap();
+        let dest = temp.path().join("copy");
+        copy_profile(&profile, &dest).unwrap();
+        assert!(dest.join("Default/Network/Cookies").is_file());
     }
 
     #[test]

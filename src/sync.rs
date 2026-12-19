@@ -69,6 +69,22 @@ pub async fn run(settings: &Settings, request: SyncRequest) -> Result<Vec<Domain
         .from
         .as_deref()
         .is_some_and(|value| value.eq_ignore_ascii_case("cdp"));
+    let target_is_cdp = request
+        .to
+        .as_deref()
+        .is_some_and(|v| v.trim().eq_ignore_ascii_case("cdp"));
+    if target_is_cdp && request.domains.len() != 1 {
+        bail!("a live target requires exactly one domain");
+    }
+    if request.source_cdp.is_some() != source_is_cdp
+        || request.target_cdp.is_some() != target_is_cdp
+        || (request.cdp_target.is_some() && !source_is_cdp && !target_is_cdp)
+    {
+        bail!("CDP endpoints require matching --from cdp or --to cdp selectors");
+    }
+    for base in request.source_cdp.iter().chain(&request.target_cdp) {
+        crate::domain::local_endpoint(base, &["http", "https"])?;
+    }
     let source_browser = if source_is_cdp {
         None
     } else {
@@ -98,6 +114,11 @@ pub async fn run(settings: &Settings, request: SyncRequest) -> Result<Vec<Domain
     };
 
     let to = request.to.as_deref().unwrap_or("diting").trim();
+    if (to.eq_ignore_ascii_case("diting") || target_is_cdp)
+        && (request.target_profile.is_some() || request.target_binary.is_some())
+    {
+        bail!("target profile and binary options require a browser profile destination");
+    }
     let (target_kind, target_browser) = if to.eq_ignore_ascii_case("diting") {
         if request.write_profile {
             bail!("--write-profile only applies to a browser profile target");
@@ -400,7 +421,7 @@ fn landing_url(domain: &str, override_url: Option<&str>) -> Result<String> {
         }
         let host = parsed.host_str().context("--url has no host")?;
         let host = normalize_domain(host).context("--url has an invalid host")?;
-        if host != domain && !host.ends_with(&format!(".{domain}")) {
+        if host != domain || !parsed.username().is_empty() || parsed.password().is_some() {
             bail!("--url host {host} does not match domain {domain}");
         }
         return Ok(url.to_string());
@@ -432,7 +453,7 @@ mod tests {
     #[test]
     fn landing_host_must_match_domain() {
         assert!(landing_url("github.com", Some("https://evil.example/")).is_err());
-        assert!(landing_url("github.com", Some("https://api.github.com/")).is_ok());
+        assert!(landing_url("github.com", Some("https://api.github.com/")).is_err());
         assert!(landing_url("api.github.com", Some("https://github.com/")).is_err());
     }
 }

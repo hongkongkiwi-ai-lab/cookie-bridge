@@ -54,11 +54,10 @@ pub fn select_cookies(
         .filter(|cookie| cookie_domain_matches(&cookie.domain, requested))
         .filter(|cookie| !is_blocked(&cookie.domain, blocked))
         .filter(|cookie| {
-            let key = format!(
-                "{}|{}|{}",
-                cookie.domain.trim_start_matches('.').to_ascii_lowercase(),
-                cookie.path,
-                cookie.name
+            let key = (
+                cookie.domain.to_ascii_lowercase(),
+                cookie.path.clone(),
+                cookie.name.clone(),
             );
             seen.insert(key)
         })

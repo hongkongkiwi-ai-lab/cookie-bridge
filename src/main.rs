@@ -84,7 +84,7 @@ struct SyncArgs {
     /// Source browser id or profile path (default: first detected)
     #[arg(long)]
     from: Option<String>,
-    /// Target: diting (default) or a Chromium-family browser id/profile
+    /// Target: diting (default), cdp, or a Chromium/Firefox browser ID or profile
     #[arg(long)]
     to: Option<String>,
     /// Target profile directory (for a browser target)
@@ -230,14 +230,19 @@ fn load_settings(
 }
 
 async fn sync_command(args: SyncArgs, config_path: Option<&std::path::Path>) -> Result<()> {
-    let (_, settings) = load_settings(config_path, &args.runtime)?;
+    let (config, settings) = load_settings(config_path, &args.runtime)?;
+    let mut runtime = args.runtime;
+    if args.from.is_none() {
+        runtime.profile = runtime.profile.or(config.chromium_profile);
+        runtime.chromium = runtime.chromium.or(config.chromium_binary);
+    }
     let results = sync::run(
         &settings,
         sync::SyncRequest {
             from: args.from,
             to: args.to,
-            source_profile: args.runtime.profile,
-            source_binary: args.runtime.chromium,
+            source_profile: runtime.profile,
+            source_binary: runtime.chromium,
             target_profile: args.target_profile,
             target_binary: args.target_binary,
             write_profile: args.write_profile,
@@ -251,9 +256,18 @@ async fn sync_command(args: SyncArgs, config_path: Option<&std::path::Path>) -> 
     )
     .await?;
 
-    if args.json {
+    print_results(results, args.json)
+}
+
+fn print_results(results: Vec<sync::DomainResult>, json: bool) -> Result<()> {
+    let status = if results.iter().any(|r| r.error.is_some()) {
+        Err(anyhow::anyhow!("one or more domains failed"))
+    } else {
+        Ok(())
+    };
+    if json {
         println!("{}", serde_json::to_string_pretty(&results)?);
-        return Ok(());
+        return status;
     }
 
     for result in results {
@@ -328,7 +342,7 @@ async fn sync_command(args: SyncArgs, config_path: Option<&std::path::Path>) -> 
             println!("{}: {error}", result.domain);
         }
     }
-    Ok(())
+    status
 }
 
 async fn mcp_command(args: McpArgs, config_path: Option<&std::path::Path>) -> Result<()> {
@@ -392,11 +406,16 @@ async fn doctor_command(args: DoctorArgs, config_path: Option<&std::path::Path>)
 }
 
 fn list_command(args: &ListArgs, config_path: Option<&std::path::Path>) -> Result<()> {
-    let (_, settings) = load_settings(config_path, &args.runtime)?;
+    let (config, settings) = load_settings(config_path, &args.runtime)?;
+    let mut runtime = args.runtime.clone();
+    if args.from.is_none() {
+        runtime.profile = runtime.profile.or(config.chromium_profile);
+        runtime.chromium = runtime.chromium.or(config.chromium_binary);
+    }
     let source = browser::resolve(
         args.from.as_deref(),
-        args.runtime.profile.as_deref(),
-        args.runtime.chromium.as_deref(),
+        runtime.profile.as_deref(),
+        runtime.chromium.as_deref(),
     )?;
     let profile_path = source
         .profile
@@ -477,6 +496,9 @@ async fn launch_command(args: &LaunchArgs) -> Result<()> {
                 target.app
             );
         }
+        anyhow::ensure!(args.port != 0, "choose a nonzero DevTools port");
+        std::net::TcpListener::bind(("127.0.0.1", args.port))
+            .context("DevTools port is already in use or unavailable")?;
         let status = std::process::Command::new("open")
             .arg("-a")
             .arg(app)
@@ -508,11 +530,9 @@ async fn launch_command(args: &LaunchArgs) -> Result<()> {
                     return Ok(());
                 }
                 Err(error) => {
-                    println!("could not reach {base}: {error:#}");
-                    println!(
-                        "The app may not accept --remote-debugging-port; launch it from its own CLI with the flag."
-                    );
-                    return Ok(());
+                    return Err(error).with_context(|| {
+                        format!("could not reach {base}, the app may not support local DevTools")
+                    });
                 }
             }
         }

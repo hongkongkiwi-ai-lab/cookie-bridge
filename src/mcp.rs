@@ -15,7 +15,7 @@ use crate::browser::{self, Family};
 use crate::cdp;
 use crate::config::Settings;
 use crate::diting::DitingClient;
-use crate::domain::is_blocked;
+use crate::domain::{is_blocked, normalize_domain};
 use crate::embedded;
 use crate::firefox;
 use crate::profile;
@@ -98,7 +98,7 @@ struct SyncCookiesArgs {
     )]
     from: Option<String>,
     #[schemars(
-        description = "Target: diting (default), cdp for a live app target, or a Chromium-family browser id such as edge, brave or atlas. Profile targets require write_profile=true and a closed browser."
+        description = "Target: diting (default), cdp for a live app target, or a Chromium or Firefox profile selector. Profile targets require write_profile=true and a closed browser."
     )]
     to: Option<String>,
     #[schemars(description = "Required to confirm writing into an existing browser profile.")]
@@ -170,12 +170,7 @@ impl CookieBridgeServer {
         for domain in domains {
             let host = domain.trim().trim_matches('.').to_ascii_lowercase();
             ensure!(
-                !host.is_empty()
-                    && host
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-'))
-                    && !host.contains("..")
-                    && url::Host::parse(&host)?.to_string() == host,
+                normalize_domain(&host).as_deref() == Some(host.as_str()),
                 "expected a single ASCII hostname"
             );
             ensure!(
@@ -286,7 +281,12 @@ impl CookieBridgeServer {
             ));
         }
         let include_blocked = args.include_blocked.unwrap_or(false);
-        let source = browser::resolve(args.from.as_deref(), None, None).map_err(mcp_error)?;
+        let source = browser::resolve(
+            args.from.as_deref(),
+            self.profile.as_deref(),
+            self.chromium.as_deref(),
+        )
+        .map_err(mcp_error)?;
         let profile_path = source
             .profile
             .as_deref()

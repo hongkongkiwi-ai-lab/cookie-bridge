@@ -39,12 +39,7 @@ impl Browser {
 
     #[must_use]
     pub fn can_target(&self) -> bool {
-        self.family == Family::Chromium
-            && self.binary.is_some()
-            && self
-                .profile
-                .as_deref()
-                .is_some_and(|profile| paths::cookie_db(profile).is_some())
+        self.family != Family::Safari && self.can_source()
     }
 
     #[must_use]
@@ -68,11 +63,17 @@ impl Browser {
         match self.family {
             Family::Chromium => profile
                 .parent()
-                .is_some_and(|parent| parent.join("SingletonLock").exists()),
-            Family::Firefox => profile.join("lock").exists(),
+                .is_some_and(|parent| lock_present(&parent.join("SingletonLock"))),
+            Family::Firefox => {
+                lock_present(&profile.join("lock")) || lock_present(&profile.join("parent.lock"))
+            }
             Family::Safari => false,
         }
     }
+}
+
+fn lock_present(path: &Path) -> bool {
+    !matches!(fs::symlink_metadata(path), Err(e) if e.kind()==std::io::ErrorKind::NotFound)
 }
 
 pub fn firefox_db(profile: &Path) -> Option<PathBuf> {
@@ -246,15 +247,20 @@ pub fn resolve(
         bail!("unknown browser {selector:?}; run `cookie-bridge browsers` or pass a profile path");
     }
 
-    let browser = available
+    if let Some(profile) = profile_override {
+        return resolve(
+            Some(profile.to_str().context("invalid profile path")?),
+            None,
+            binary_override,
+        );
+    }
+    let mut browser = available
         .iter()
         .find(|browser| browser.can_source())
         .cloned()
         .context("no installed browser profiles detected; pass --from or --source-profile")?;
-    if let Some(profile) = profile_override {
-        let mut browser = browser;
-        browser.profile = Some(paths::expand_tilde(profile));
-        return Ok(browser);
+    if let Some(binary) = binary_override {
+        browser.binary = Some(paths::expand_tilde(binary));
     }
     Ok(browser)
 }
@@ -701,6 +707,21 @@ fn firefox_profiles(data_dir: &Path) -> Vec<PathBuf> {
         }
     }
     paths
+}
+
+#[cfg(unix)]
+#[test]
+fn dangling_lock_still_protects_profile() {
+    let root = tempfile::tempdir().unwrap();
+    let browser = Browser {
+        id: "test".into(),
+        name: "test".into(),
+        family: Family::Chromium,
+        binary: None,
+        profile: Some(root.path().join("Default")),
+    };
+    std::os::unix::fs::symlink("host-123", root.path().join("SingletonLock")).unwrap();
+    assert!(browser.is_running());
 }
 
 #[cfg(test)]

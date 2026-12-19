@@ -24,13 +24,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  skill:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - name: Package standalone skill
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-+][a-zA-Z0-9.+-]+)?$ ]]
+          mkdir -p skill/cookie-bridge
+          cp skills/cookie-bridge/SKILL.md LICENSE skill/cookie-bridge/
+          tar -czf "cookie-bridge-$TAG-skill.tar.gz" -C skill cookie-bridge
+      # The shared publisher downloads all workflow artifacts before checksumming.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: cookie-bridge-skill
+          path: cookie-bridge-*-skill.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
   release:
-    uses: hongkongkiwi-ai-lab/.github/.github/workflows/release-rust.yml@main
+    needs: skill
+    uses: hongkongkiwi-ai-lab/.github/.github/workflows/release-rust.yml@b7e38ec0132b4f00521c144fd923b70899433507
     with:
       tag: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
       package-dir: .
       artifact-name: cookie-bridge
       linux-libc: gnu
+      verify-changelog: true
       publish: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
     permissions:
       contents: write

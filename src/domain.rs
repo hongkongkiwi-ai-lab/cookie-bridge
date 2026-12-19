@@ -25,6 +25,16 @@ pub fn normalize_domain(input: &str) -> Option<String> {
     {
         return None;
     }
+    if host.split('.').any(|part| {
+        part.is_empty()
+            || part.len() > 63
+            || part.starts_with('-')
+            || part.ends_with('-')
+            || !part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+    }) || url::Host::parse(&host).ok()?.to_string() != host
+    {
+        return None;
+    }
     Some(host)
 }
 
@@ -40,7 +50,10 @@ pub fn cookie_domain_matches(cookie_domain: &str, requested: &str) -> bool {
         .trim_start_matches('.')
         .to_ascii_lowercase();
     let requested = requested.trim_matches('.').to_ascii_lowercase();
-    !domain.is_empty() && (domain == requested || requested.ends_with(&format!(".{domain}")))
+    !domain.is_empty()
+        && (domain == requested
+            || (cookie_domain.trim().starts_with('.')
+                && requested.ends_with(&format!(".{domain}"))))
 }
 
 /// True when `domain` is listed, or is a subdomain of a listed domain.
@@ -55,9 +68,44 @@ pub fn is_blocked(domain: &str, blocked: &[String]) -> bool {
 /// The default hard blocklist. These are never exported, even if requested.
 pub const HARD_BLOCKED: &[&str] = &["1password.com", "1passwordusercontent.com", "agilebits.com"];
 
+pub(crate) fn local_endpoint(value: &str, schemes: &[&str]) -> anyhow::Result<Url> {
+    let url = Url::parse(value)?;
+    let local = match url.host() {
+        Some(url::Host::Ipv4(ip)) => ip.is_loopback(),
+        Some(url::Host::Ipv6(ip)) => ip.is_loopback(),
+        Some(url::Host::Domain("localhost")) => true,
+        _ => false,
+    };
+    anyhow::ensure!(
+        local
+            && schemes.contains(&url.scheme())
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.fragment().is_none(),
+        "expected a loopback endpoint without credentials"
+    );
+    Ok(url)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_local_endpoints() {
+        for value in ["http://localhost:9222", "http://127.0.0.1", "http://[::1]"] {
+            assert!(local_endpoint(value, &["http"]).is_ok());
+        }
+        for value in [
+            "http://example.com",
+            "http://localhost@example.org",
+            "http://user@localhost",
+            "file:///tmp/x",
+            "ws://127.0.0.1",
+        ] {
+            assert!(local_endpoint(value, &["http"]).is_err());
+        }
+    }
 
     #[test]
     fn normalises_hosts_and_urls() {
@@ -84,6 +132,7 @@ mod tests {
         assert!(cookie_domain_matches(".github.com", "github.com"));
         assert!(cookie_domain_matches("github.com", "github.com"));
         assert!(cookie_domain_matches(".github.com", "api.github.com"));
+        assert!(!cookie_domain_matches("github.com", "api.github.com"));
         assert!(!cookie_domain_matches("api.github.com", "github.com"));
         assert!(!cookie_domain_matches("example.com", "notexample.com"));
     }

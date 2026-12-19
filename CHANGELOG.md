@@ -3,7 +3,22 @@
 All notable changes to this project are documented here. The format follows
 Keep a Changelog, and the project uses semantic versioning.
 
-## [Unreleased]
+## [0.6.0] - 2026-12-20
+
+### Changes for existing users
+
+- Diting and DevTools require loopback endpoints. HTTP redirects are disabled.
+- Landing URLs must match the exact host. Live destinations accept one domain per call.
+- Exclude host-only parent cookies and Firefox container cookies from unrelated sessions.
+- Reject malformed blocklist entries and report Diting creation failures through the CLI exit status.
+
+### Added and fixed
+
+- Restore the standalone skill archive and include it in release checksums.
+- Preserve Chromium database layout, check shutdown and create unique SQLite backups.
+- Fix lock detection, Firefox target reporting, transactional writes, optional columns,
+  SameSite values and expiry units for newer Firefox databases.
+- Use configured Chromium defaults for CLI sync and list when no source is selected.
 
 - Allow multiple exact hosts, sources and destinations with repeatable MCP flags `--domain`, `--from` and
   `--to`. Force previews with `--dry-run`.

@@ -10,6 +10,12 @@ use crate::cookie::{CdpCookie, select_cookies};
 use crate::domain::is_blocked;
 use crate::profile::DomainCount;
 
+// Firefox schema 16 migrated expiry from Unix seconds to milliseconds.
+pub(crate) fn expiry_scale(conn: &Connection) -> Result<f64> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    Ok(if version >= 16 { 1000.0 } else { 1.0 })
+}
+
 /// Read cookies for each requested domain from a Firefox profile.
 ///
 /// Firefox stores cookie values in plaintext in the profile's `cookies.sqlite`,
@@ -23,11 +29,19 @@ pub fn read_cookies(
     let db = profile.join("cookies.sqlite");
     let conn = Connection::open_with_flags(&db, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .with_context(|| format!("opening {}", db.display()))?;
+    let scale = expiry_scale(&conn)?;
+    let has_attributes: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM pragma_table_info('moz_cookies') WHERE name='originAttributes' COLLATE NOCASE)",[],|row|row.get(0))?;
+    let partition_filter = if has_attributes {
+        " WHERE originAttributes = ''"
+    } else {
+        ""
+    };
     let mut stmt = conn
-        .prepare(
+        .prepare(&format!(
             "SELECT host, name, value, path, expiry, isSecure, isHttpOnly, sameSite \
-             FROM moz_cookies",
-        )
+             FROM moz_cookies{partition_filter}",
+        ))
         .context("querying moz_cookies")?;
     let rows = stmt
         .query_map([], |row| {
@@ -44,15 +58,15 @@ pub fn read_cookies(
                 value,
                 domain: host,
                 path,
-                expires: expiry.unwrap_or(0).max(0) as f64,
+                expires: expiry.unwrap_or(0).max(0) as f64 / scale,
                 size: 0,
                 http_only: http_only != 0,
                 secure: secure != 0,
                 session: expiry.unwrap_or(0) <= 0,
-                same_site: match same_site.unwrap_or(0) {
-                    1 => "None",
-                    2 => "Lax",
-                    3 => "Strict",
+                same_site: match same_site.unwrap_or(256) {
+                    0 => "None",
+                    1 => "Lax",
+                    2 => "Strict",
                     _ => "Unspecified",
                 }
                 .to_string(),
@@ -121,9 +135,12 @@ mod tests {
                 host TEXT, name TEXT, value TEXT, path TEXT, expiry INTEGER,
                 isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER
             );
-            INSERT INTO moz_cookies VALUES ('.example.com','a','one','/',1893456000,1,0,2);
+            INSERT INTO moz_cookies VALUES ('.example.com','a','one','/',1893456000000,1,0,1);
             INSERT INTO moz_cookies VALUES ('example.com','b','two','/',0,0,1,1);
-            INSERT INTO moz_cookies VALUES ('.1password.com','secret','no','/',1893456000,1,1,2);",
+            INSERT INTO moz_cookies VALUES ('.1password.com','secret','no','/',1893456000000,1,1,2);
+            PRAGMA user_version=16;
+            ALTER TABLE moz_cookies ADD COLUMN originAttributes TEXT DEFAULT '';
+            INSERT INTO moz_cookies VALUES ('example.com','private','x','/',0,0,1,1,'^userContextId=2');",
         )
         .unwrap();
         let cookies = read_cookies(
@@ -134,6 +151,7 @@ mod tests {
         .unwrap();
         let selected = cookies.get("example.com").unwrap();
         assert_eq!(selected.len(), 2);
+        assert!((selected[0].expires - 1_893_456_000.0).abs() < f64::EPSILON);
         assert_eq!(selected[0].same_site, "Lax");
         assert!(selected[1].http_only);
         assert!(selected[1].session);

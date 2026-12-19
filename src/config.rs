@@ -3,9 +3,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
-use url::Url;
 
 use crate::domain::{HARD_BLOCKED, normalize_domain};
 use crate::paths;
@@ -92,16 +91,12 @@ impl Config {
         }
 
         config.diting_url = config.diting_url.trim().trim_end_matches('/').to_string();
-        let parsed = Url::parse(&config.diting_url)
-            .with_context(|| format!("invalid diting_url {:?}", config.diting_url))?;
-        if !matches!(parsed.scheme(), "http" | "https") {
-            bail!("diting_url must be http or https");
-        }
+        config.diting_url = crate::diting::normalize_base(&config.diting_url)?;
         config.blocked_domains = config
             .blocked_domains
             .iter()
-            .filter_map(|domain| normalize_domain(domain))
-            .collect();
+            .map(|domain| normalize_domain(domain).context("invalid blocked_domains entry"))
+            .collect::<Result<_>>()?;
 
         Ok(Loaded {
             config,
@@ -136,7 +131,7 @@ impl Config {
             .trim()
             .trim_end_matches('/')
             .to_string();
-        Url::parse(&diting_url).context("invalid Diting URL")?;
+        let diting_url = crate::diting::normalize_base(&diting_url)?;
 
         let mut blocked: Vec<String> = HARD_BLOCKED.iter().map(ToString::to_string).collect();
         for domain in &self.blocked_domains {
