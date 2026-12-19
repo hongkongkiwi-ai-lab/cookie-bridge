@@ -1,6 +1,6 @@
 [package]
 name = "cookie-bridge"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 rust-version = "1.89"
 description = "Move browser logins between Chromium, Firefox, and AI browsers, as a CLI and MCP server"
@@ -19,6 +19,7 @@ path = "src/main.rs"
 anyhow = "1"
 clap = { version = "4", features = ["derive", "env"] }
 dirs = "6"
+friendly-crash = "0.1"
 futures-util = "0.3"
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 rmcp = { version = "3.11", default-features = false, features = [
@@ -58,7 +59,8 @@ predicates = "3"
 strip = "symbols"
 lto = "thin"
 codegen-units = 1
-panic = "abort"
+# friendly-crash needs to catch panics at the application boundary.
+panic = "unwind"
 
 [lints.rust]
 unsafe_code = "forbid"

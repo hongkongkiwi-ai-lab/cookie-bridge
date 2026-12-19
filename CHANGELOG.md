@@ -3,6 +3,13 @@
 All notable changes to this project are documented here. The format follows
 Keep a Changelog, and the project uses semantic versioning.
 
+## [0.7.0] - 2026-12-20
+
+### Added
+
+- Offer a prefilled GitHub issue when a Rust panic escapes the CLI. Review the draft before submitting. Panic messages and backtraces stay out of the link.
+- Save a local crash report and suppress interactive prompts in MCP server mode.
+
 ## [0.6.0] - 2026-12-20
 
 ### Changes for existing users

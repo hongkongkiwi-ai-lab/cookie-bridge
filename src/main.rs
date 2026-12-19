@@ -184,10 +184,18 @@ struct ConfigArgs {
     init: bool,
 }
 
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    let interactive = !matches!(cli.command, Command::Mcp(_));
+    friendly_crash::builder!()
+        .interactive(interactive)
+        .run(|| run_cli(cli))
+}
+
 #[tokio::main]
-async fn main() -> ExitCode {
+async fn run_cli(cli: Cli) -> ExitCode {
     init_tracing();
-    match run().await {
+    match run(cli).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("error: {error:#}");
@@ -206,8 +214,7 @@ fn init_tracing() {
         .try_init();
 }
 
-async fn run() -> Result<()> {
-    let cli = Cli::parse();
+async fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Command::Sync(args) => sync_command(args, cli.config.as_deref()).await,
         Command::Mcp(args) => mcp_command(args, cli.config.as_deref()).await,
