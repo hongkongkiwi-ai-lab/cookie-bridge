@@ -11,7 +11,7 @@ on:
         required: true
         type: string
       publish:
-        description: "Publish/update the GitHub Release"
+        description: "Publish/update the GitHub Release, container image, crate, and tap"
         required: false
         type: boolean
         default: true
@@ -60,3 +60,100 @@ jobs:
       publish: ${{ github.event_name != 'workflow_dispatch' || inputs.publish }}
     permissions:
       contents: write
+
+  container:
+    name: Publish multi-arch OCI image (Docker & Apple Containers)
+    needs: release
+    if: github.event_name != 'workflow_dispatch' || inputs.publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Download published Linux release binaries
+        run: |
+          set -euo pipefail
+          mkdir -p dist/linux-amd64 dist/linux-arm64 tmp
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            -p "cookie-bridge-${TAG}-x86_64-unknown-linux-gnu.tar.gz" \
+            -p "cookie-bridge-${TAG}-aarch64-unknown-linux-gnu.tar.gz" \
+            -D tmp
+          tar -xzf "tmp/cookie-bridge-${TAG}-x86_64-unknown-linux-gnu.tar.gz" -C dist/linux-amd64
+          tar -xzf "tmp/cookie-bridge-${TAG}-aarch64-unknown-linux-gnu.tar.gz" -C dist/linux-arm64
+          chmod 755 dist/linux-amd64/cookie-bridge dist/linux-arm64/cookie-bridge
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push multi-arch OCI image (linux/amd64 + linux/arm64)
+        run: |
+          set -euo pipefail
+          IMAGE="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker buildx build --platform linux/amd64 \
+            -f docker/Dockerfile.prebuilt --build-arg BIN_DIR=dist/linux-amd64 \
+            -t "${IMAGE}:${TAG}-amd64" --push .
+          docker buildx build --platform linux/arm64 \
+            -f docker/Dockerfile.prebuilt --build-arg BIN_DIR=dist/linux-arm64 \
+            -t "${IMAGE}:${TAG}-arm64" --push .
+          docker buildx imagetools create -t "${IMAGE}:${TAG}" -t "${IMAGE}:latest" \
+            "${IMAGE}:${TAG}-amd64" "${IMAGE}:${TAG}-arm64"
+
+  publish-crate:
+    name: Publish to crates.io
+    needs: release
+    if: github.event_name != 'workflow_dispatch' || inputs.publish
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      CARGO_REGISTRY_TOKEN: ${{ secrets.CARGO_REGISTRY_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        if: env.CARGO_REGISTRY_TOKEN != ''
+
+      - name: Publish crate
+        if: env.CARGO_REGISTRY_TOKEN != ''
+        run: cargo publish --locked
+
+      - name: Skip when CARGO_REGISTRY_TOKEN is unset
+        if: env.CARGO_REGISTRY_TOKEN == ''
+        run: echo "CARGO_REGISTRY_TOKEN is not configured; skipping crates.io publish."
+
+  notify-homebrew:
+    name: Notify Homebrew tap
+    needs: release
+    if: github.event_name != 'workflow_dispatch' || inputs.publish
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+    steps:
+      - name: Trigger Homebrew tap auto-update
+        if: env.HOMEBREW_TAP_TOKEN != ''
+        run: |
+          curl -fsSL -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${HOMEBREW_TAP_TOKEN}" \
+            "https://api.github.com/repos/hongkongkiwi-ai-lab/homebrew-cookie-bridge/dispatches" \
+            -d "{\"event_type\":\"release-published\",\"client_payload\":{\"tag\":\"${TAG}\"}}"
+
+      - name: Skip when HOMEBREW_TAP_TOKEN is unset
+        if: env.HOMEBREW_TAP_TOKEN == ''
+        run: echo "HOMEBREW_TAP_TOKEN is not configured; tap will sync on its scheduled poll."

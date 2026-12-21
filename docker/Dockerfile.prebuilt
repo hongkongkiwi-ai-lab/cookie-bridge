@@ -1,0 +1,35 @@
+# syntax=docker/dockerfile:1.7
+# Fast runtime OCI image that packages a precompiled cookie-bridge binary
+# (from CI artifacts or a release tarball). Works with Docker and Apple Containers.
+#
+# Example:
+#   docker build -f docker/Dockerfile.prebuilt --build-arg BIN_DIR=dist/linux-amd64 -t cookie-bridge:latest .
+#   container build -f docker/Dockerfile.prebuilt --build-arg BIN_DIR=dist/linux-arm64 -t cookie-bridge:latest .
+
+FROM ubuntu:24.04
+ARG DEBIAN_FRONTEND=noninteractive
+ARG BIN_DIR=dist/bin
+
+LABEL org.opencontainers.image.source="https://github.com/hongkongkiwi-ai-lab/cookie-bridge" \
+      org.opencontainers.image.description="Move browser logins between Chromium, Firefox, and AI browsers, as a CLI and MCP server" \
+      org.opencontainers.image.licenses="MIT"
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ca-certificates \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd -r -m -d /data -s /usr/sbin/nologin cookiebridge \
+    && mkdir -p /data/.config/cookie-bridge \
+    && chown -R cookiebridge:cookiebridge /data
+
+COPY ${BIN_DIR}/cookie-bridge /usr/local/bin/cookie-bridge
+COPY LICENSE /usr/share/doc/cookie-bridge/LICENSE
+
+RUN chmod 755 /usr/local/bin/cookie-bridge
+
+USER cookiebridge
+WORKDIR /data
+ENV HOME=/data \
+    XDG_CONFIG_HOME=/data/.config
+
+ENTRYPOINT ["/usr/local/bin/cookie-bridge"]
+CMD ["--help"]
