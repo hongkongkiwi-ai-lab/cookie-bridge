@@ -1,6 +1,6 @@
 //! Writing a cookie set back into a closed Chromium-family profile.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
@@ -64,13 +64,12 @@ pub async fn write_profile(
     }
 
     let staged = temp.path().join("Default");
-    let temp_db = staged.join(target_db.strip_prefix(profile_path)?);
-    if !temp_db.is_file()
-        || (staged.join("Cookies").exists() && staged.join("Network/Cookies").exists())
-        || !report.missing.is_empty()
-    {
+    let expected_rel = target_db.strip_prefix(profile_path)?;
+    if !report.missing.is_empty() {
         bail!("incomplete or ambiguous Chromium import, original profile unchanged");
     }
+    let temp_db = resolve_staged_cookie_db(&staged, expected_rel)
+        .context("incomplete or ambiguous Chromium import, original profile unchanged")?;
     profile::copy_db(&temp_db, &target_db)?;
 
     Ok(ProfileWrite {
@@ -79,4 +78,82 @@ pub async fn write_profile(
         written: report.written,
         missing: report.missing,
     })
+}
+
+fn resolve_staged_cookie_db(staged: &Path, expected_rel: &Path) -> Option<PathBuf> {
+    if staged.join("Cookies").exists() && staged.join("Network").join("Cookies").exists() {
+        return None;
+    }
+    let expected = staged.join(expected_rel);
+    if expected.is_file() {
+        return Some(expected);
+    }
+    paths::cookie_db(staged)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+
+    #[test]
+    fn staged_cookie_db_matches_expected_layout() {
+        let temp = tempfile::tempdir().unwrap();
+        let staged = temp.path().join("Default");
+        fs::create_dir_all(staged.join("Network")).unwrap();
+        fs::write(staged.join("Network/Cookies"), b"db").unwrap();
+        assert_eq!(
+            resolve_staged_cookie_db(&staged, Path::new("Network/Cookies")),
+            Some(staged.join("Network/Cookies"))
+        );
+    }
+
+    #[test]
+    fn staged_cookie_db_handles_legacy_to_network_migration() {
+        let temp = tempfile::tempdir().unwrap();
+        let staged = temp.path().join("Default");
+        fs::create_dir_all(staged.join("Network")).unwrap();
+        fs::write(staged.join("Network/Cookies"), b"db").unwrap();
+        assert_eq!(
+            resolve_staged_cookie_db(&staged, Path::new("Cookies")),
+            Some(staged.join("Network/Cookies"))
+        );
+    }
+
+    #[test]
+    fn staged_cookie_db_handles_network_to_legacy_fallback() {
+        let temp = tempfile::tempdir().unwrap();
+        let staged = temp.path().join("Default");
+        fs::create_dir_all(&staged).unwrap();
+        fs::write(staged.join("Cookies"), b"db").unwrap();
+        assert_eq!(
+            resolve_staged_cookie_db(&staged, Path::new("Network/Cookies")),
+            Some(staged.join("Cookies"))
+        );
+    }
+
+    #[test]
+    fn staged_cookie_db_rejects_ambiguous_layout() {
+        let temp = tempfile::tempdir().unwrap();
+        let staged = temp.path().join("Default");
+        fs::create_dir_all(staged.join("Network")).unwrap();
+        fs::write(staged.join("Cookies"), b"legacy").unwrap();
+        fs::write(staged.join("Network/Cookies"), b"network").unwrap();
+        assert_eq!(
+            resolve_staged_cookie_db(&staged, Path::new("Cookies")),
+            None
+        );
+    }
+
+    #[test]
+    fn staged_cookie_db_rejects_missing_db() {
+        let temp = tempfile::tempdir().unwrap();
+        let staged = temp.path().join("Default");
+        fs::create_dir_all(staged.join("Network")).unwrap();
+        assert_eq!(
+            resolve_staged_cookie_db(&staged, Path::new("Cookies")),
+            None
+        );
+    }
 }
