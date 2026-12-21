@@ -6,9 +6,22 @@ rust-version = "1.89"
 description = "Move browser logins between Chromium, Firefox, and AI browsers, as a CLI and MCP server"
 license = "MIT"
 repository = "https://github.com/hongkongkiwi-ai-lab/cookie-bridge"
+homepage = "https://github.com/hongkongkiwi-ai-lab/cookie-bridge"
+documentation = "https://docs.rs/cookie-bridge"
 readme = "README.md"
 keywords = ["chromium", "firefox", "browser", "cookies", "mcp"]
 categories = ["command-line-utilities"]
+exclude = [
+    ".github/",
+    ".editorconfig",
+    ".rustfmt.toml",
+    ".dockerignore",
+    "Containerfile",
+    "docker/",
+    "justfile",
+    "rust-toolchain.toml",
+    "scripts/",
+]
 default-run = "cookie-bridge"
 
 [[bin]]

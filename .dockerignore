@@ -1,0 +1,11 @@
+.git/
+.github/
+target/
+target-release/
+dist/
+*.log
+*.key
+*.pem
+cookies*.txt
+.env
+.env.*

@@ -75,19 +75,62 @@ See [SECURITY.md](SECURITY.md) for the threat model.
 
 ## Install
 
+### Homebrew (macOS and Linux)
+
+```sh
+brew tap hongkongkiwi-ai-lab/cookie-bridge
+brew install cookie-bridge
+```
+
+### Cargo / crates.io
+
+```sh
+cargo install cookie-bridge --locked
+# Or from a tagged Git release
+cargo install --git https://github.com/hongkongkiwi-ai-lab/cookie-bridge --tag v0.7.0 --locked
+# From a local checkout
+cargo install --path . --locked
+```
+
+### Binary release archive
+
 Download the [latest release](https://github.com/hongkongkiwi-ai-lab/cookie-bridge/releases/latest)
 archive for your OS and CPU plus `SHA256SUMS`. Compare the archive digest
 with the matching entry before extracting it. Use `shasum -a 256` on macOS,
 `sha256sum` on Linux or `Get-FileHash` in PowerShell. Put the executable on
 your PATH. The separate skill archive contains instructions only.
 
-Alternatively, build with stable Rust from a checkout or install a tagged version.
+### Docker and Apple Containers
+
+Multi-arch OCI images (`linux/amd64` and `linux/arm64`) are published to
+`ghcr.io/hongkongkiwi-ai-lab/cookie-bridge`:
 
 ```sh
-cargo install --git https://github.com/hongkongkiwi-ai-lab/cookie-bridge --tag v0.6.0 --locked
-# From a local checkout
-cargo install --path . --locked
+# Docker
+docker run --rm ghcr.io/hongkongkiwi-ai-lab/cookie-bridge:latest --version
+docker run --rm -i \
+  -v "${XDG_CONFIG_HOME:-$HOME/.config}/cookie-bridge:/data/.config/cookie-bridge" \
+  -v "$HOME/.mozilla/firefox:/profiles/firefox" \
+  ghcr.io/hongkongkiwi-ai-lab/cookie-bridge:latest list --from /profiles/firefox/<profile>
+
+# Apple Containers (macOS 26+ on Apple Silicon)
+container run --rm ghcr.io/hongkongkiwi-ai-lab/cookie-bridge:latest --version
+docker/apple-container.sh run --help
+docker/apple-container.sh mcp
 ```
+
+To build locally from source with either runtime:
+
+```sh
+docker build -f Containerfile -t cookie-bridge:latest .
+container build -f Containerfile -t cookie-bridge:latest .
+```
+
+> Container images do not bundle a Chromium binary, so Chromium decryption and
+> profile writes require a host install. Firefox SQLite profiles can be mounted
+> directly; pass `--user "$(id -u):$(id -g)"` if bind-mount permissions require
+> it. Diting and DevTools endpoints are restricted to loopback (use
+> `--network host` on Linux when connecting to a local service).
 
 Only Diting transfers require a running Diting service. The default address
 is `http://127.0.0.1:8089`.
