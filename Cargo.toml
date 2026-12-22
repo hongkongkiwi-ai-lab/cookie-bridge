@@ -20,6 +20,7 @@ exclude = [
     ".editorconfig",
     ".rustfmt.toml",
     ".dockerignore",
+    "assets/",
     "Containerfile",
     "docker/",
     "justfile",

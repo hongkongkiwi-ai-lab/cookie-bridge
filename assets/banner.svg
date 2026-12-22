@@ -1,0 +1,180 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" width="1200" height="340" role="img" aria-label="cookie-bridge — Sync browser cookies and login sessions across Chrome, Firefox, Safari, Diting, and AI coding IDEs">
+  <defs>
+    <linearGradient id="cardBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B1120"/>
+      <stop offset="55%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#090D18"/>
+    </linearGradient>
+    <radialGradient id="leftGlow" cx="18%" cy="28%" r="48%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="rightGlow" cx="82%" cy="55%" r="48%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="frameBorder" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="wordAccent" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FBBF24"/>
+      <stop offset="52%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <linearGradient id="cookieMini" x1="20%" y1="15%" x2="80%" y2="85%">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="40%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#B45309"/>
+    </linearGradient>
+    <linearGradient id="bridgeLine" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="50%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <pattern id="gridDots" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#334155" fill-opacity="0.45"/>
+    </pattern>
+    <mask id="miniCookieBite">
+      <rect x="0" y="0" width="200" height="200" fill="#FFFFFF"/>
+      <circle cx="113" cy="73" r="11" fill="#000000"/>
+      <circle cx="121" cy="83" r="8.5" fill="#000000"/>
+      <circle cx="105" cy="65" r="6" fill="#000000"/>
+    </mask>
+  </defs>
+
+  <!-- Outer Rounded Banner Frame -->
+  <rect x="2" y="2" width="1196" height="336" rx="22" fill="url(#cardBg)"/>
+  <rect x="2" y="2" width="1196" height="336" rx="22" fill="url(#gridDots)"/>
+  <rect x="2" y="2" width="1196" height="336" rx="22" fill="url(#leftGlow)"/>
+  <rect x="2" y="2" width="1196" height="336" rx="22" fill="url(#rightGlow)"/>
+  <rect x="2" y="2" width="1196" height="336" rx="22" fill="none" stroke="url(#frameBorder)" stroke-width="2"/>
+
+  <!-- Mini Logo Squircle (x=46, y=44, 88x88) -->
+  <g transform="translate(0, 0)">
+    <rect x="46" y="44" width="88" height="88" rx="22" fill="#0B1325" stroke="url(#frameBorder)" stroke-width="2"/>
+    <circle cx="119" cy="68" r="2.5" fill="#FBBF24"/>
+    <circle cx="126" cy="76" r="1.8" fill="#F59E0B"/>
+    <g mask="url(#miniCookieBite)">
+      <circle cx="90" cy="84" r="27" fill="url(#cookieMini)" stroke="#FDE68A" stroke-opacity="0.6" stroke-width="1.2"/>
+      <circle cx="77" cy="71" r="3.5" fill="#451A03"/>
+      <circle cx="91" cy="67" r="3" fill="#451A03"/>
+      <circle cx="71" cy="84" r="3.2" fill="#451A03"/>
+      <circle cx="86" cy="81" r="3.8" fill="#451A03"/>
+      <circle cx="101" cy="81" r="3" fill="#451A03"/>
+    </g>
+    <path d="M 55 106 Q 63 98 70 81 Q 90 118 110 81 Q 117 98 125 106" fill="none" stroke="url(#bridgeLine)" stroke-width="2.2" stroke-linecap="round"/>
+    <rect x="68" y="79" width="4.5" height="34" rx="2" fill="#38BDF8"/>
+    <rect x="107.5" y="79" width="4.5" height="34" rx="2" fill="#38BDF8"/>
+    <rect x="54" y="104" width="72" height="5" rx="2.5" fill="url(#bridgeLine)"/>
+  </g>
+
+  <!-- Eyebrow + Wordmark -->
+  <text x="152" y="67" fill="#38BDF8" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12.5" font-weight="700" letter-spacing="1.8">RUST CLI · SCOPED MCP SERVER · AGENT SKILL</text>
+  <text x="150" y="116" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="48" font-weight="800" letter-spacing="-1">
+    <tspan fill="#F8FAFC">cookie</tspan><tspan fill="url(#wordAccent)">-bridge</tspan>
+  </text>
+
+  <!-- Subtitle Copy -->
+  <text x="48" y="172" fill="#E2E8F0" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18.5" font-weight="500">
+    Sync authenticated browser logins across Chrome, Firefox, Safari,
+  </text>
+  <text x="48" y="200" fill="#94A3B8" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="18" font-weight="400">
+    Diting &amp; AI coding IDEs over loopback CDP — zero Keychain prompts.
+  </text>
+
+  <!-- Feature Pills Row -->
+  <g font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="12.5" font-weight="600">
+    <!-- Pill 1 -->
+    <rect x="48" y="246" width="150" height="36" rx="18" fill="#1E293B" fill-opacity="0.75" stroke="#F59E0B" stroke-opacity="0.45" stroke-width="1.2"/>
+    <circle cx="67" cy="264" r="4.5" fill="#FBBF24"/>
+    <text x="80" y="268.5" fill="#F8FAFC">20+ Browsers</text>
+
+    <!-- Pill 2 -->
+    <rect x="210" y="246" width="166" height="36" rx="18" fill="#1E293B" fill-opacity="0.75" stroke="#38BDF8" stroke-opacity="0.45" stroke-width="1.2"/>
+    <circle cx="229" cy="264" r="4.5" fill="#38BDF8"/>
+    <text x="242" y="268.5" fill="#F8FAFC">Live AI IDE CDP</text>
+
+    <!-- Pill 3 -->
+    <rect x="388" y="246" width="158" height="36" rx="18" fill="#1E293B" fill-opacity="0.75" stroke="#34D399" stroke-opacity="0.45" stroke-width="1.2"/>
+    <circle cx="407" cy="264" r="4.5" fill="#34D399"/>
+    <text x="420" y="268.5" fill="#F8FAFC">Zero Raw Leaks</text>
+
+    <!-- Pill 4 -->
+    <rect x="558" y="246" width="136" height="36" rx="18" fill="#1E293B" fill-opacity="0.75" stroke="#A78BFA" stroke-opacity="0.45" stroke-width="1.2"/>
+    <circle cx="577" cy="264" r="4.5" fill="#A78BFA"/>
+    <text x="590" y="268.5" fill="#F8FAFC">1PW Blocked</text>
+  </g>
+
+  <!-- Right-Side Schematic Card (x=726, y=32, w=438, h=276) -->
+  <g>
+    <rect x="726" y="32" width="438" height="276" rx="18" fill="#0B1324" fill-opacity="0.92" stroke="#1E293B" stroke-width="1.5"/>
+
+    <!-- Card Header Bar -->
+    <circle cx="748" cy="52" r="4.5" fill="#EF4444" fill-opacity="0.8"/>
+    <circle cx="763" cy="52" r="4.5" fill="#F59E0B" fill-opacity="0.8"/>
+    <circle cx="778" cy="52" r="4.5" fill="#10B981" fill-opacity="0.8"/>
+    <text x="945" y="56" text-anchor="middle" fill="#64748B" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="11.5" font-weight="600">LOOPBACK SESSION BRIDGE (127.0.0.1)</text>
+    <line x1="726" y1="68" x2="1164" y2="68" stroke="#1E293B" stroke-width="1"/>
+
+    <!-- Left Nodes: Sources -->
+    <text x="802" y="90" text-anchor="middle" fill="#94A3B8" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="700" letter-spacing="1.2">SOURCES</text>
+
+    <rect x="740" y="100" width="124" height="36" rx="9" fill="#151F34" stroke="#F59E0B" stroke-opacity="0.5" stroke-width="1.2"/>
+    <circle cx="753" cy="118" r="4" fill="#FBBF24"/>
+    <text x="764" y="115" fill="#F8FAFC" font-family="system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="700">Chromium</text>
+    <text x="764" y="128" fill="#94A3B8" font-family="system-ui, -apple-system, sans-serif" font-size="9">Chrome · Arc · Brave</text>
+
+    <rect x="740" y="146" width="124" height="36" rx="9" fill="#151F34" stroke="#FB923C" stroke-opacity="0.5" stroke-width="1.2"/>
+    <circle cx="753" cy="164" r="4" fill="#FB923C"/>
+    <text x="764" y="161" fill="#F8FAFC" font-family="system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="700">Firefox</text>
+    <text x="764" y="174" fill="#94A3B8" font-family="system-ui, -apple-system, sans-serif" font-size="9">Firefox · Zen · Wolf</text>
+
+    <rect x="740" y="192" width="124" height="36" rx="9" fill="#151F34" stroke="#38BDF8" stroke-opacity="0.5" stroke-width="1.2"/>
+    <circle cx="753" cy="210" r="4" fill="#38BDF8"/>
+    <text x="764" y="207" fill="#F8FAFC" font-family="system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="700">Safari &amp; CDP</text>
+    <text x="764" y="220" fill="#94A3B8" font-family="system-ui, -apple-system, sans-serif" font-size="9">macOS · Live Tabs</text>
+
+    <!-- Center Bridge Graphic -->
+    <path d="M 864 118 C 885 118, 888 164, 904 164" fill="none" stroke="#F59E0B" stroke-opacity="0.65" stroke-width="1.8"/>
+    <path d="M 864 164 L 904 164" fill="none" stroke="#38BDF8" stroke-opacity="0.75" stroke-width="1.8"/>
+    <path d="M 864 210 C 885 210, 888 164, 904 164" fill="none" stroke="#38BDF8" stroke-opacity="0.65" stroke-width="1.8"/>
+
+    <rect x="904" y="132" width="82" height="64" rx="12" fill="#0F1D35" stroke="url(#bridgeLine)" stroke-width="1.8"/>
+    <path d="M 916 164 Q 924 156 930 144 Q 945 170 960 144 Q 966 156 974 164" fill="none" stroke="url(#bridgeLine)" stroke-width="2" stroke-linecap="round"/>
+    <line x1="914" y1="165" x2="976" y2="165" stroke="url(#bridgeLine)" stroke-width="3" stroke-linecap="round"/>
+    <text x="945" y="184" text-anchor="middle" fill="#BAE6FD" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="9.5" font-weight="700">FILTER</text>
+
+    <path d="M 986 164 C 1002 164, 1004 118, 1024 118" fill="none" stroke="#38BDF8" stroke-opacity="0.65" stroke-width="1.8"/>
+    <path d="M 986 164 L 1024 164" fill="none" stroke="#818CF8" stroke-opacity="0.75" stroke-width="1.8"/>
+    <path d="M 986 164 C 1002 164, 1004 210, 1024 210" fill="none" stroke="#34D399" stroke-opacity="0.65" stroke-width="1.8"/>
+
+    <!-- Right Nodes: Targets -->
+    <text x="1088" y="90" text-anchor="middle" fill="#94A3B8" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="700" letter-spacing="1.2">TARGETS</text>
+
+    <rect x="1024" y="100" width="126" height="36" rx="9" fill="#151F34" stroke="#38BDF8" stroke-opacity="0.5" stroke-width="1.2"/>
+    <circle cx="1037" cy="118" r="4" fill="#38BDF8"/>
+    <text x="1047" y="115" fill="#F8FAFC" font-family="system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="700">AI Coding IDEs</text>
+    <text x="1047" y="128" fill="#94A3B8" font-family="system-ui, -apple-system, sans-serif" font-size="9">Cursor · T3 · VS Code</text>
+
+    <rect x="1024" y="146" width="126" height="36" rx="9" fill="#151F34" stroke="#818CF8" stroke-opacity="0.5" stroke-width="1.2"/>
+    <circle cx="1037" cy="164" r="4" fill="#818CF8"/>
+    <text x="1047" y="161" fill="#F8FAFC" font-family="system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="700">Diting Session</text>
+    <text x="1047" y="174" fill="#94A3B8" font-family="system-ui, -apple-system, sans-serif" font-size="9">Headless + Verify</text>
+
+    <rect x="1024" y="192" width="126" height="36" rx="9" fill="#151F34" stroke="#34D399" stroke-opacity="0.5" stroke-width="1.2"/>
+    <circle cx="1037" cy="210" r="4" fill="#34D399"/>
+    <text x="1047" y="207" fill="#F8FAFC" font-family="system-ui, -apple-system, sans-serif" font-size="11.5" font-weight="700">Local Profiles</text>
+    <text x="1047" y="220" fill="#94A3B8" font-family="system-ui, -apple-system, sans-serif" font-size="9">Backup + Lock Safe</text>
+
+    <!-- Bottom CLI Status Strip -->
+    <rect x="740" y="246" width="410" height="46" rx="10" fill="#070B14" stroke="#1E293B" stroke-width="1"/>
+    <text x="754" y="265" fill="#94A3B8" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5">
+      <tspan fill="#38BDF8">$</tspan> cookie-bridge sync --from chrome --to cdp github.com
+    </text>
+    <text x="754" y="283" fill="#34D399" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace" font-size="10.5" font-weight="600">
+      ✓ github.com: 4 cookies (user_session, logged_in) -&gt; verified
+    </text>
+  </g>
+</svg>

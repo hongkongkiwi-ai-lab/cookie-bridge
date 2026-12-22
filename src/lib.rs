@@ -3,6 +3,7 @@
 //! The library is split into a small Chromium/CDP exporter, a Diting HTTP
 //! client, and an orchestration layer used by both the CLI and the MCP server.
 
+pub mod banner;
 pub mod browser;
 pub mod cdp;
 pub mod config;

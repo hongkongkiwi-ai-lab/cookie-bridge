@@ -4,22 +4,25 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
-use clap::{Args, Parser, Subcommand};
+use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use cookie_bridge::config::{Config, Overrides};
 use cookie_bridge::diting::DitingClient;
-use cookie_bridge::{browser, cdp, embedded, firefox, mcp, profile, safari, sync};
+use cookie_bridge::{banner, browser, cdp, embedded, firefox, mcp, profile, safari, sync};
 
 #[derive(Debug, Parser)]
 #[command(
     name = "cookie-bridge",
     version,
-    about = "Move browser logins between Chromium, Firefox, and AI browsers",
-    long_about = "Copy cookies for a named site between Chromium-family browsers, Firefox-family browsers, and Diting. Cookies are decrypted by the source browser itself and never printed. 1Password is always blocked."
+    about = "Sync browser cookies and login sessions across Chrome, Firefox, Safari, Diting, and AI IDEs",
+    long_about = "Copy cookies for a named site between Chromium-family browsers, Firefox-family browsers, Safari (read-only), Diting, and AI IDE built-in preview browsers over local CDP. Cookies are decrypted by the source browser itself and never printed. 1Password is always blocked."
 )]
 struct Cli {
     /// Path to config.toml (default: platform config directory)
     #[arg(long, global = true, env = "COOKIE_BRIDGE_CONFIG", value_name = "PATH")]
     config: Option<PathBuf>,
+    /// Suppress the interactive terminal ASCII banner
+    #[arg(long, global = true)]
+    no_banner: bool,
     #[command(subcommand)]
     command: Command,
 }
@@ -184,8 +187,36 @@ struct ConfigArgs {
     init: bool,
 }
 
+impl Cli {
+    fn should_show_banner(&self) -> bool {
+        if self.no_banner || !banner::should_display_interactive() {
+            return false;
+        }
+        match &self.command {
+            Command::Mcp(_) => false,
+            Command::Sync(args) => !args.json,
+            Command::Doctor(_) | Command::Launch(_) => true,
+            Command::List(args) => !args.json,
+            Command::Config(args) => args.init,
+            Command::Browsers(args) => !args.json,
+            Command::Targets(args) => !args.json,
+        }
+    }
+}
+
+fn parse_cli() -> Cli {
+    let mut cmd = Cli::command();
+    if banner::should_attach_help_banner(
+        std::env::args_os().map(|arg| arg.to_string_lossy().into_owned()),
+    ) {
+        cmd = cmd.before_help(banner::render(banner::color_enabled()));
+    }
+    let matches = cmd.get_matches();
+    Cli::from_arg_matches(&matches).unwrap_or_else(|err| err.exit())
+}
+
 fn main() -> ExitCode {
-    let cli = Cli::parse();
+    let cli = parse_cli();
     let interactive = !matches!(cli.command, Command::Mcp(_));
     friendly_crash::builder!()
         .interactive(interactive)
@@ -215,6 +246,7 @@ fn init_tracing() {
 }
 
 async fn run(cli: Cli) -> Result<()> {
+    banner::print_if_enabled(cli.should_show_banner());
     match cli.command {
         Command::Sync(args) => sync_command(args, cli.config.as_deref()).await,
         Command::Mcp(args) => mcp_command(args, cli.config.as_deref()).await,

@@ -1,0 +1,152 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="cookie-bridge logo">
+  <defs>
+    <radialGradient id="bgGlow" cx="50%" cy="38%" r="68%">
+      <stop offset="0%" stop-color="#17233B"/>
+      <stop offset="58%" stop-color="#0D1424"/>
+      <stop offset="100%" stop-color="#070B14"/>
+    </radialGradient>
+    <radialGradient id="amberHalo" cx="44%" cy="38%" r="42%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#F59E0B" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cyanHalo" cx="52%" cy="66%" r="44%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="borderGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#F59E0B" stop-opacity="0.45"/>
+      <stop offset="50%" stop-color="#38BDF8" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#818CF8" stop-opacity="0.4"/>
+    </linearGradient>
+    <linearGradient id="cookieFill" x1="22%" y1="14%" x2="80%" y2="88%">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="32%" stop-color="#FBBF24"/>
+      <stop offset="72%" stop-color="#D97706"/>
+      <stop offset="100%" stop-color="#92400E"/>
+    </linearGradient>
+    <linearGradient id="cookieRim" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FEF3C7"/>
+      <stop offset="55%" stop-color="#F59E0B"/>
+      <stop offset="100%" stop-color="#78350F"/>
+    </linearGradient>
+    <linearGradient id="towerGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#7DD3FC"/>
+      <stop offset="55%" stop-color="#0EA5E9"/>
+      <stop offset="100%" stop-color="#0369A1"/>
+    </linearGradient>
+    <linearGradient id="deckGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#F59E0B"/>
+      <stop offset="48%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
+    <linearGradient id="cableGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FBBF24"/>
+      <stop offset="50%" stop-color="#7DD3FC"/>
+      <stop offset="100%" stop-color="#A5B4FC"/>
+    </linearGradient>
+    <mask id="cookieBiteMask">
+      <rect x="0" y="0" width="512" height="512" fill="#FFFFFF"/>
+      <circle cx="348" cy="134" r="44" fill="#000000"/>
+      <circle cx="378" cy="172" r="33" fill="#000000"/>
+      <circle cx="316" cy="104" r="24" fill="#000000"/>
+    </mask>
+  </defs>
+
+  <!-- Squircle Icon Canvas -->
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#bgGlow)"/>
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#amberHalo)"/>
+  <rect x="0" y="0" width="512" height="512" rx="112" fill="url(#cyanHalo)"/>
+  <rect x="10" y="10" width="492" height="492" rx="103" fill="none" stroke="url(#borderGrad)" stroke-width="3"/>
+
+  <!-- Subtle Technical Orbit Ring -->
+  <circle cx="256" cy="256" r="196" fill="none" stroke="#1E293B" stroke-width="2" stroke-dasharray="6 10"/>
+  <circle cx="256" cy="256" r="162" fill="none" stroke="#1E293B" stroke-opacity="0.55" stroke-width="1.5"/>
+
+  <!-- Floating Golden Cookie Crumbs (Top-Right Bite) -->
+  <circle cx="384" cy="116" r="10" fill="#FBBF24"/>
+  <circle cx="412" cy="148" r="6.5" fill="#F59E0B"/>
+  <circle cx="354" cy="92" r="5.5" fill="#FDE68A"/>
+
+  <!-- Golden Cookie Disc with Bite Cutout -->
+  <g mask="url(#cookieBiteMask)">
+    <circle cx="256" cy="216" r="122" fill="url(#cookieFill)" stroke="url(#cookieRim)" stroke-width="5"/>
+    <!-- Subtle inner highlight arc -->
+    <circle cx="256" cy="216" r="112" fill="none" stroke="#FEF3C7" stroke-opacity="0.28" stroke-width="2"/>
+
+    <!-- Chocolate / Node Chips -->
+    <g fill="#451A03">
+      <circle cx="204" cy="148" r="14.5"/>
+      <circle cx="264" cy="136" r="12"/>
+      <circle cx="196" cy="212" r="13.5"/>
+      <circle cx="250" cy="190" r="16"/>
+      <circle cx="306" cy="194" r="13.5"/>
+      <circle cx="220" cy="256" r="12.5"/>
+      <circle cx="286" cy="250" r="13"/>
+    </g>
+    <!-- Specular chip rims -->
+    <g fill="#78350F" fill-opacity="0.75">
+      <circle cx="200" cy="144" r="4.8"/>
+      <circle cx="261" cy="133" r="3.8"/>
+      <circle cx="192" cy="208" r="4.5"/>
+      <circle cx="246" cy="186" r="5.2"/>
+      <circle cx="302" cy="190" r="4.5"/>
+    </g>
+  </g>
+
+  <!-- Depth Shadow Behind Suspension Bridge -->
+  <path d="M 66 318 L 446 318" stroke="#050811" stroke-width="34" stroke-linecap="round" opacity="0.72"/>
+  <rect x="138" y="182" width="32" height="192" rx="12" fill="#050811" opacity="0.55"/>
+  <rect x="342" y="182" width="32" height="192" rx="12" fill="#050811" opacity="0.55"/>
+
+  <!-- Under-Deck Structural Arch -->
+  <path d="M 104 358 Q 154 322 154 316 M 154 358 Q 256 314 358 358 M 358 316 Q 358 322 408 358"
+        fill="none" stroke="#0EA5E9" stroke-opacity="0.55" stroke-width="5" stroke-linecap="round"/>
+
+  <!-- Vertical Suspender Cables -->
+  <g stroke="#7DD3FC" stroke-opacity="0.65" stroke-width="3" stroke-linecap="round">
+    <!-- Left span -->
+    <line x1="104" y1="286" x2="104" y2="310"/>
+    <line x1="128" y1="252" x2="128" y2="310"/>
+    <!-- Center catenary y(x): peak 198 at 154 & 358, low 286 at 256 -->
+    <line x1="180" y1="238" x2="180" y2="310"/>
+    <line x1="206" y1="264" x2="206" y2="310"/>
+    <line x1="231" y1="280" x2="231" y2="310"/>
+    <line x1="256" y1="286" x2="256" y2="310"/>
+    <line x1="281" y1="280" x2="281" y2="310"/>
+    <line x1="306" y1="264" x2="306" y2="310"/>
+    <line x1="332" y1="238" x2="332" y2="310"/>
+    <!-- Right span -->
+    <line x1="384" y1="252" x2="384" y2="310"/>
+    <line x1="408" y1="286" x2="408" y2="310"/>
+  </g>
+
+  <!-- Main Catenary Suspension Cables -->
+  <path d="M 74 312 Q 118 280 154 196 Q 256 374 358 196 Q 394 280 438 312"
+        fill="none" stroke="url(#cableGrad)" stroke-width="6.5" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <!-- Twin Bridge Pylons / Towers -->
+  <g>
+    <!-- Left Tower -->
+    <rect x="144" y="188" width="20" height="182" rx="8" fill="url(#towerGrad)" stroke="#BAE6FD" stroke-opacity="0.6" stroke-width="1.5"/>
+    <rect x="138" y="362" width="32" height="12" rx="6" fill="#0284C7"/>
+    <circle cx="154" cy="188" r="6" fill="#FEF3C7"/>
+    <!-- Right Tower -->
+    <rect x="348" y="188" width="20" height="182" rx="8" fill="url(#towerGrad)" stroke="#BAE6FD" stroke-opacity="0.6" stroke-width="1.5"/>
+    <rect x="342" y="362" width="32" height="12" rx="6" fill="#0284C7"/>
+    <circle cx="358" cy="188" r="6" fill="#E0F2FE"/>
+  </g>
+
+  <!-- Glowing Bridge Deck -->
+  <rect x="64" y="304" width="384" height="18" rx="9" fill="url(#deckGrad)"/>
+  <rect x="64" y="304" width="384" height="18" rx="9" fill="none" stroke="#F8FAFC" stroke-opacity="0.45" stroke-width="1.5"/>
+
+  <!-- Session Data Packets Streaming Across Deck -->
+  <rect x="96" y="309" width="26" height="8" rx="4" fill="#FEF3C7"/>
+  <rect x="196" y="309" width="34" height="8" rx="4" fill="#FFFFFF"/>
+  <rect x="284" y="309" width="34" height="8" rx="4" fill="#E0F2FE"/>
+  <rect x="390" y="309" width="26" height="8" rx="4" fill="#EEF2FF"/>
+
+  <!-- Subtle Water / Loopback Reflection Bars -->
+  <rect x="196" y="396" width="120" height="5" rx="2.5" fill="#38BDF8" fill-opacity="0.38"/>
+  <rect x="222" y="412" width="68" height="4" rx="2" fill="#818CF8" fill-opacity="0.28"/>
+</svg>

@@ -298,3 +298,21 @@ fn configured_profile_works_without_autodetection() {
         .success()
         .stdout(predicate::str::contains("example.com"));
 }
+
+#[test]
+fn non_tty_and_no_banner_flag_suppress_ascii_art() {
+    bin()
+        .args(["--help"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("Loopback browser session sync").not())
+        .stdout(predicate::str::contains("--no-banner"));
+
+    let home = tempfile::tempdir().unwrap();
+    bin()
+        .env("HOME", home.path())
+        .args(["--no-banner", "browsers", "--json"])
+        .assert()
+        .success()
+        .stdout(predicate::str::contains("COOKIE").not());
+}

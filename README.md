@@ -1,5 +1,9 @@
 <div align="center">
 
+<p>
+  <img src="assets/banner.svg" alt="cookie-bridge — Sync browser cookies and login sessions across Chrome, Firefox, Safari, Diting, and AI coding IDEs over loopback CDP" width="100%">
+</p>
+
 # cookie-bridge
 
 **Sync browser cookies and authenticated login sessions across Chrome, Firefox, Safari, Diting, and AI coding IDEs — in one static Rust binary, with zero Keychain prompts.**
@@ -396,53 +400,26 @@ The skill runs `cookie-bridge targets --app t3 --json` / `cookie-bridge browsers
 
 Run `cookie-bridge --help` or `cookie-bridge <subcommand> --help` for full flag details.
 
+Interactive human terminal commands display a compact ASCII bridge header on TTY `stdout`; it is automatically suppressed when `stdout` is piped or redirected, `--json` or `--no-banner` is passed, `mcp` runs over stdio, `NO_BANNER` / `COOKIE_BRIDGE_NO_BANNER` is set, or an AI coding agent / CI environment (`CODEX_*`, `CLAUDECODE`, `CURSOR_AGENT`, `GEMINI_CLI`, `ANTIGRAVITY_*`, `OPENCODE`, `CI`, etc.) invokes the binary.
+
 | Subcommand | Description | Common Flags |
 | --- | --- | --- |
-| `sync <DOMAIN>...` | Copy or preview cookies for one or more domains between browsers, Diting, or live CDP | `--from`, `--to`, `--dry-run`, `--write-profile`, `--url`, `--source-profile`, `--source-binary`, `--target-profile`, `--target-binary`, `--source-cdp`, `--target-cdp`, `--cdp-target`, `--json` |
-| `browsers` | List detected local browsers, profile paths, binaries, and source/target capability | `--json` |
-| `targets` | Inspect AI IDE browser bundles/partitions or live page/webview targets at a CDP URL | `--app <ID>`, `--cdp-url <URL>`, `--json` |
-| `launch <APP>` | Relaunch a supported macOS built-in app browser with `--remote-debugging-port` on `127.0.0.1` | `--port <PORT>` *(default `9222`)* |
-| `list` | List cookie domain names and counts from a browser profile without decrypting values | `--from`, `--profile`, `--chromium`, `--include-blocked`, `--json` |
-| `doctor` | Check Diting connectivity, detected browsers, and effective domain blocklist | `--profile`, `--chromium`, `--diting-url` |
+| `sync <DOMAIN>...` | Copy or preview cookies for one or more domains between browsers, Diting, or live CDP | `--from`, `--to`, `--dry-run`, `--write-profile`, `--url`, `--source-profile`, `--source-binary`, `--target-profile`, `--target-binary`, `--source-cdp`, `--target-cdp`, `--cdp-target`, `--json`, `--no-banner` |
+| `browsers` | List detected local browsers, profile paths, binaries, and source/target capability | `--json`, `--no-banner` |
+| `targets` | Inspect AI IDE browser bundles/partitions or live page/webview targets at a CDP URL | `--app <ID>`, `--cdp-url <URL>`, `--json`, `--no-banner` |
+| `launch <APP>` | Relaunch a supported macOS built-in app browser with `--remote-debugging-port` on `127.0.0.1` | `--port <PORT>` *(default `9222`)*, `--no-banner` |
+| `list` | List cookie domain names and counts from a browser profile without decrypting values | `--from`, `--profile`, `--chromium`, `--include-blocked`, `--json`, `--no-banner` |
+| `doctor` | Check Diting connectivity, detected browsers, and effective domain blocklist | `--profile`, `--chromium`, `--diting-url`, `--no-banner` |
 | `mcp` | Start the Model Context Protocol (`stdio`) server | `--domain`, `--from`, `--to`, `--dry-run` |
-| `config` | Print the resolved TOML configuration or write a starter config file | `--init`, `--config <PATH>` |
+| `config` | Print the resolved TOML configuration or write a starter config file | `--init`, `--config <PATH>`, `--no-banner` |
 
 ---
 
 ## How It Works
 
-```mermaid
-graph LR
-    subgraph Sources ["Cookie Sources"]
-        C_SRC["Chromium Profiles (Temp Copy + Headless CDP)"]
-        F_SRC["Firefox Profiles (cookies.sqlite)"]
-        S_SRC["Safari (Cookies.binarycookies)"]
-        L_SRC["Live App Tab (CDP Network.getCookies)"]
-    end
-
-    subgraph Engine ["cookie-bridge Policy & Filter"]
-        NORM["Exact Host + Parent Domain Filter"]
-        BLK["Hard 1Password Blocklist + Custom Blocklist"]
-        RED["Value Redaction (Counts & Names Only)"]
-    end
-
-    subgraph Targets ["Cookie Destinations"]
-        C_DST["Chromium Profile (Headless Import + .bak Swap)"]
-        F_DST["Firefox Profile (SQLite Transaction + .bak)"]
-        L_DST["AI IDE Preview Tab (CDP Network.setCookies)"]
-        D_DST["Diting Session (127.0.0.1:8089 + Verification)"]
-    end
-
-    C_SRC --> NORM
-    F_SRC --> NORM
-    S_SRC --> NORM
-    L_SRC --> NORM
-    NORM --> BLK --> RED
-    RED --> C_DST
-    RED --> F_DST
-    RED --> L_DST
-    RED --> D_DST
-```
+<p align="center">
+  <img src="assets/architecture.svg" alt="Cookie Bridge Data-Flow & Security Boundary Architecture" width="100%">
+</p>
 
 - **Chromium Source** — Backs up the profile's `Cookies` SQLite database using SQLite's online backup API alongside `Local State` into a temporary directory, launches the source browser binary with `--headless=new` on an ephemeral `127.0.0.1` port, navigates to the domain, and reads decrypted cookies via `Network.getCookies`.
 - **Chromium Target** — Verifies the target browser is closed (no `SingletonLock` or active lock), creates `Cookies.bak-<timestamp>`, imports cookies into a temporary profile copy via headless CDP `Network.setCookies`, verifies round-trip readback, cleanly shuts down Chromium, and copies the updated database back into place.
