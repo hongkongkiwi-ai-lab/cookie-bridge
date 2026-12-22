@@ -14,11 +14,23 @@ pub mod embedded;
 pub mod firefox;
 pub mod mcp;
 pub mod paths;
+#[cfg(feature = "remote-sync")]
+pub mod peers;
+#[cfg(feature = "pq-backup")]
+pub mod pq_backup;
+#[cfg(feature = "pq-backup")]
+pub mod pq_backup_store;
 pub mod profile;
+#[cfg(feature = "remote-sync")]
+pub mod remote_proto;
 pub mod safari;
+#[cfg(feature = "remote-sync")]
+pub mod ssh_transport;
 pub mod sync;
 pub mod target_chromium;
 pub mod target_firefox;
+#[cfg(feature = "remote-sync")]
+pub mod vault;
 
 /// Default Diting HTTP endpoint.
 pub const DEFAULT_DITING_URL: &str = "http://127.0.0.1:8089";

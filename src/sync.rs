@@ -65,6 +65,21 @@ pub struct DomainResult {
 
 #[allow(clippy::too_many_lines)]
 pub async fn run(settings: &Settings, request: SyncRequest) -> Result<Vec<DomainResult>> {
+    #[cfg(feature = "remote-sync")]
+    {
+        let from_ssh = request
+            .from
+            .as_deref()
+            .is_some_and(crate::ssh_transport::SshEndpoint::is_ssh);
+        let to_ssh = request
+            .to
+            .as_deref()
+            .is_some_and(crate::ssh_transport::SshEndpoint::is_ssh);
+        if from_ssh || to_ssh {
+            return run_ssh(settings, request, from_ssh, to_ssh).await;
+        }
+    }
+
     let source_is_cdp = request
         .from
         .as_deref()
@@ -430,6 +445,300 @@ fn landing_url(domain: &str, override_url: Option<&str>) -> Result<String> {
         return Ok(format!("http://{domain}/"));
     }
     Ok(format!("https://{domain}/"))
+}
+
+/// Export cookies for the given domains from a local browser into a portable bundle.
+#[cfg(feature = "remote-sync")]
+pub async fn export_cookies_bundle(
+    settings: &Settings,
+    from: Option<&str>,
+    source_profile: Option<&std::path::Path>,
+    source_binary: Option<&std::path::Path>,
+    raw_domains: &[String],
+) -> Result<crate::remote_proto::CookieBundle> {
+    let domains = crate::remote_proto::validate_domains(raw_domains, &settings.blocked_domains)?;
+    let source = browser::resolve(from, source_profile, source_binary)?;
+    if !source.can_source() {
+        bail!(
+            "{} has no readable cookie store; pass --source-profile or choose another --from",
+            source.name
+        );
+    }
+    let landing: Vec<DomainRequest> = domains
+        .iter()
+        .map(|domain| {
+            Ok(DomainRequest {
+                domain: domain.clone(),
+                landing_url: landing_url(domain, None)?,
+            })
+        })
+        .collect::<Result<_>>()?;
+
+    let by_domain = match source.family {
+        Family::Chromium => {
+            let chromium = source
+                .binary
+                .as_deref()
+                .context("source Chromium browser has no binary; pass --source-binary")?;
+            let profile = source
+                .profile
+                .as_deref()
+                .context("source Chromium browser has no profile")?;
+            cdp::export(
+                &ExportOptions {
+                    chromium,
+                    profile,
+                    blocked: &settings.blocked_domains,
+                    wait_ms: settings.navigation_wait_ms,
+                    timeout: Duration::from_secs(settings.chromium_timeout_secs),
+                },
+                &landing,
+            )
+            .await?
+            .by_domain
+        }
+        Family::Firefox => {
+            let profile = source
+                .profile
+                .as_deref()
+                .context("source Firefox browser has no profile")?;
+            firefox::read_cookies(profile, &domains, &settings.blocked_domains)?
+        }
+        Family::Safari => {
+            let cookie_file = source
+                .profile
+                .as_deref()
+                .context("source Safari browser has no cookie file")?;
+            safari::read_cookies(cookie_file, &domains, &settings.blocked_domains)?
+        }
+    };
+
+    let mut cookies = Vec::new();
+    for domain in &domains {
+        if let Some(list) = by_domain.get(domain) {
+            cookies = crate::remote_proto::merge_cookies(cookies, list.clone());
+        }
+    }
+    Ok(crate::remote_proto::CookieBundle {
+        version: crate::remote_proto::PROTO_VERSION,
+        generated_at: crate::remote_proto::now_unix_secs(),
+        domains,
+        cookies,
+    })
+}
+
+/// Import validated incoming cookies into a local destination (`diting`, Chromium, or Firefox).
+#[cfg(feature = "remote-sync")]
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub async fn import_cookies_bundle(
+    settings: &Settings,
+    to: Option<&str>,
+    target_profile: Option<&std::path::Path>,
+    target_binary: Option<&std::path::Path>,
+    write_profile: bool,
+    dry_run: bool,
+    allowed_domains: &[String],
+    source_label: &str,
+    cookies: Vec<CdpCookie>,
+) -> Result<(Vec<DomainResult>, usize)> {
+    let domains =
+        crate::remote_proto::validate_domains(allowed_domains, &settings.blocked_domains)?;
+    let (accepted, rejected) =
+        crate::remote_proto::filter_incoming(cookies, &domains, &settings.blocked_domains);
+    let by_domain =
+        crate::remote_proto::group_by_domain(&accepted, &domains, &settings.blocked_domains);
+    let to_str = to.unwrap_or("diting").trim();
+
+    let landing: Vec<DomainRequest> = domains
+        .iter()
+        .map(|domain| {
+            Ok(DomainRequest {
+                domain: domain.clone(),
+                landing_url: landing_url(domain, None)?,
+            })
+        })
+        .collect::<Result<_>>()?;
+
+    if dry_run {
+        let results = landing
+            .into_iter()
+            .map(|req| {
+                let list = by_domain.get(&req.domain).cloned().unwrap_or_default();
+                base_result(source_label, to_str, &req, &list, true)
+            })
+            .collect();
+        return Ok((results, rejected));
+    }
+
+    let (target_kind, target_browser) = if to_str.eq_ignore_ascii_case("diting") {
+        (TargetKind::Diting, None)
+    } else {
+        let target = browser::resolve(Some(to_str), target_profile, target_binary)?;
+        if !write_profile {
+            bail!(
+                "refusing to modify {} without --write-profile; close the browser first and re-run",
+                target.name
+            );
+        }
+        let kind = match target.family {
+            Family::Chromium => TargetKind::Chromium,
+            Family::Firefox => TargetKind::Firefox,
+            Family::Safari => bail!("Safari profile writes are not supported"),
+        };
+        (kind, Some(target))
+    };
+
+    match target_kind {
+        TargetKind::Diting => {
+            let client = DitingClient::new(&settings.diting_url)?;
+            client.health().await.context(
+                "Diting is not running or not reachable; start it with `DITING_BIND=127.0.0.1:8089 diting`",
+            )?;
+            let mut results = Vec::with_capacity(landing.len());
+            for req in &landing {
+                let list = by_domain.get(&req.domain).cloned().unwrap_or_default();
+                let mut result = base_result(source_label, "diting", req, &list, false);
+                if list.is_empty() {
+                    result.error = Some("no cookies found for this domain".to_string());
+                    results.push(result);
+                    continue;
+                }
+                match client.create_session(&req.landing_url, &list).await {
+                    Ok(outcome) => {
+                        result.session_id = Some(outcome.session_id);
+                        result.verified = outcome.missing.is_empty()
+                            && outcome.verified_count == outcome.cookie_count;
+                        result.missing = outcome.missing;
+                        result.cookie_count = outcome.cookie_count;
+                    }
+                    Err(error) => result.error = Some(format!("{error:#}")),
+                }
+                results.push(result);
+            }
+            Ok((results, rejected))
+        }
+        TargetKind::Firefox => {
+            let target = target_browser.expect("resolved above");
+            if accepted.is_empty() {
+                bail!("no accepted cookies to write");
+            }
+            let written = target_firefox::write_profile(&target, &accepted)?;
+            let results = landing
+                .into_iter()
+                .map(|req| {
+                    let list = by_domain.get(&req.domain).cloned().unwrap_or_default();
+                    let mut result = base_result(source_label, &target.name, &req, &list, false);
+                    result.backup = Some(written.backup.clone());
+                    result.profile_written = true;
+                    result.verified = written.missing.is_empty();
+                    result.missing.clone_from(&written.missing);
+                    result
+                })
+                .collect();
+            Ok((results, rejected))
+        }
+        TargetKind::Chromium => {
+            let target = target_browser.expect("resolved above");
+            if accepted.is_empty() {
+                bail!("no accepted cookies to write");
+            }
+            let written = target_chromium::write_profile(
+                &target,
+                &accepted,
+                Duration::from_secs(settings.chromium_timeout_secs),
+            )
+            .await?;
+            let results = landing
+                .into_iter()
+                .map(|req| {
+                    let list = by_domain.get(&req.domain).cloned().unwrap_or_default();
+                    let mut result = base_result(source_label, &target.name, &req, &list, false);
+                    result.backup = Some(written.backup.clone());
+                    result.profile_written = true;
+                    result.verified = written.missing.is_empty();
+                    result.missing.clone_from(&written.missing);
+                    result
+                })
+                .collect();
+            Ok((results, rejected))
+        }
+        TargetKind::Cdp => bail!("live CDP import is not supported for remote bundles"),
+    }
+}
+
+#[cfg(feature = "remote-sync")]
+async fn run_ssh(
+    settings: &Settings,
+    request: SyncRequest,
+    from_ssh: bool,
+    to_ssh: bool,
+) -> Result<Vec<DomainResult>> {
+    use crate::ssh_transport::{SshEndpoint, pull_bundle, push_bundle};
+
+    let domains =
+        crate::remote_proto::validate_domains(&request.domains, &settings.blocked_domains)?;
+    let source_label = request.from.clone().unwrap_or_else(|| "local".to_string());
+    let target_label = request.to.clone().unwrap_or_else(|| "diting".to_string());
+
+    let bundle = if from_ssh {
+        let ep = SshEndpoint::parse(request.from.as_deref().unwrap_or_default())?;
+        pull_bundle(&ep, &domains).await?
+    } else {
+        export_cookies_bundle(
+            settings,
+            request.from.as_deref(),
+            request.source_profile.as_deref(),
+            request.source_binary.as_deref(),
+            &domains,
+        )
+        .await?
+    };
+
+    if to_ssh {
+        let ep = SshEndpoint::parse(request.to.as_deref().unwrap_or_default())?;
+        let ack = push_bundle(&ep, &domains, &bundle, request.write_profile, request.dry_run)
+            .await?;
+        if !ack.ok {
+            bail!(
+                "remote import on {} failed: {}",
+                ep.destination(),
+                ack.message.unwrap_or_else(|| "unknown error".to_string())
+            );
+        }
+        let by_domain = crate::remote_proto::group_by_domain(
+            &bundle.cookies,
+            &domains,
+            &settings.blocked_domains,
+        );
+        return Ok(domains
+            .iter()
+            .map(|domain| {
+                let list = by_domain.get(domain).cloned().unwrap_or_default();
+                let req = DomainRequest {
+                    domain: domain.clone(),
+                    landing_url: landing_url(domain, request.url.as_deref())
+                        .unwrap_or_else(|_| format!("https://{domain}/")),
+                };
+                let mut res = base_result(&source_label, &target_label, &req, &list, request.dry_run);
+                res.verified = true;
+                res
+            })
+            .collect());
+    }
+
+    let (results, _rejected) = import_cookies_bundle(
+        settings,
+        request.to.as_deref(),
+        request.target_profile.as_deref(),
+        request.target_binary.as_deref(),
+        request.write_profile,
+        request.dry_run,
+        &domains,
+        &source_label,
+        bundle.cookies.clone(),
+    )
+    .await?;
+    Ok(results)
 }
 
 #[cfg(test)]

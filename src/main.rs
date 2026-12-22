@@ -1,5 +1,7 @@
 //! CLI entry point for cookie-bridge.
 
+#[cfg(feature = "remote-sync")]
+use std::path::Path;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -45,6 +47,263 @@ enum Command {
     Targets(TargetsArgs),
     /// Relaunch a built-in app with a local `DevTools` port
     Launch(LaunchArgs),
+    /// Manage the end-to-end encrypted (E2EE) sync vault for offline two-machine sync
+    #[cfg(feature = "remote-sync")]
+    Vault(VaultArgs),
+    /// Show local X25519 identity and trusted remote peers
+    #[cfg(feature = "remote-sync")]
+    Peers(PeersArgs),
+    /// Internal: export a framed cookie bundle to stdout (invoked over SSH)
+    #[cfg(feature = "remote-sync")]
+    #[command(name = "_pipe-export", hide = true)]
+    PipeExport(PipeExportArgs),
+    /// Internal: import a framed cookie bundle from stdin (invoked over SSH)
+    #[cfg(feature = "remote-sync")]
+    #[command(name = "_pipe-import", hide = true)]
+    PipeImport(PipeImportArgs),
+    /// Manage optional post-quantum, zero-knowledge encrypted backups
+    #[cfg(feature = "pq-backup")]
+    Backup(BackupArgs),
+}
+
+#[cfg(feature = "pq-backup")]
+#[derive(Debug, Args)]
+struct BackupArgs {
+    #[command(subcommand)]
+    command: BackupCommand,
+}
+
+#[cfg(feature = "pq-backup")]
+#[derive(Debug, Subcommand)]
+enum BackupCommand {
+    /// Generate a hybrid ML-KEM-768 + X25519 backup keypair (optionally Argon2id-wrapped)
+    Keygen {
+        /// Output path for the local keyfile (default: ~/.config/cookie-bridge/backup.key)
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Protect keyfile at rest with an Argon2id passphrase (prompted or env var)
+        #[arg(long)]
+        passphrase: bool,
+        /// Store the passphrase in the OS keyring (`security` / `secret-tool`)
+        #[arg(long)]
+        keyring: bool,
+        /// Overwrite an existing keyfile
+        #[arg(long)]
+        force: bool,
+    },
+    /// Configure an encrypted backup backend (folder, git, gist, or s3)
+    Init {
+        /// Storage backend: folder, git, gist, or s3
+        #[arg(long)]
+        backend: String,
+        /// Destination (directory path, git remote URL, gist ID/"new", or `<s3://bucket/prefix>`)
+        #[arg(long)]
+        target: String,
+        /// Path to the local backup keyfile
+        #[arg(long = "key-file")]
+        key_file: Option<PathBuf>,
+        /// Use OS keyring to retrieve keyfile passphrase
+        #[arg(long = "use-keyring")]
+        use_keyring: bool,
+        /// Strictly opt-in: automatically push an encrypted backup after each `sync`
+        #[arg(long = "auto-on-sync")]
+        auto_on_sync: bool,
+        /// Rolling snapshots to retain for folder/git backends (0 = keep all)
+        #[arg(long = "keep-snapshots", default_value_t = 3)]
+        keep_snapshots: usize,
+        /// Optional S3-compatible endpoint (e.g. Cloudflare R2 / `MinIO`)
+        #[arg(long = "s3-endpoint")]
+        s3_endpoint: Option<String>,
+        /// Optional S3 region
+        #[arg(long = "s3-region")]
+        s3_region: Option<String>,
+        /// Optional GitHub Gist ID for in-place updates
+        #[arg(long = "gist-id")]
+        gist_id: Option<String>,
+        /// Default domain allowlist for backups (repeatable)
+        #[arg(long = "allow-domains")]
+        allow_domains: Vec<String>,
+    },
+    /// Encrypt and upload a cookie snapshot to the configured backup backend
+    Push {
+        /// Domains to include (defaults to backup.toml `allowed_domains`)
+        #[arg(long = "domains")]
+        domains: Vec<String>,
+        /// Source browser (defaults to auto-detected)
+        #[arg(long, alias = "source")]
+        from: Option<String>,
+        /// Override backup keyfile path
+        #[arg(long = "key-file")]
+        key_file: Option<PathBuf>,
+        #[command(flatten)]
+        runtime: RuntimeArgs,
+    },
+    /// Download, decrypt, and import the latest matching backup snapshot
+    Pull {
+        /// Domains to restore (defaults to all domains in snapshot, still filtered by policy)
+        #[arg(long = "domains")]
+        domains: Vec<String>,
+        /// Destination browser (diting, chrome, brave, firefox, ...)
+        #[arg(long, alias = "target")]
+        to: Option<String>,
+        /// Write cookies into the target browser profile DB instead of CDP
+        #[arg(long = "write-profile")]
+        write_profile: bool,
+        /// Preview without writing cookies
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+        /// Override backup keyfile path
+        #[arg(long = "key-file")]
+        key_file: Option<PathBuf>,
+        #[command(flatten)]
+        runtime: RuntimeArgs,
+    },
+    /// Show backup config, local key status, and remote opaque blob inventory
+    Status {
+        /// Emit JSON output
+        #[arg(long)]
+        json: bool,
+        /// Override backup keyfile path
+        #[arg(long = "key-file")]
+        key_file: Option<PathBuf>,
+    },
+    /// Download and cryptographically verify backup snapshots without importing cookies
+    Verify {
+        /// Override backup keyfile path
+        #[arg(long = "key-file")]
+        key_file: Option<PathBuf>,
+    },
+    /// Generate a new hybrid backup keypair and rotate the keyfile (backs up old key)
+    RotateKey {
+        /// Override backup keyfile path
+        #[arg(long = "key-file")]
+        key_file: Option<PathBuf>,
+        /// Protect the new keyfile with an Argon2id passphrase
+        #[arg(long)]
+        passphrase: bool,
+        /// Store the new passphrase in the OS keyring
+        #[arg(long)]
+        keyring: bool,
+    },
+}
+
+#[cfg(feature = "remote-sync")]
+#[derive(Debug, Args)]
+struct PeersArgs {
+    /// Emit JSON instead of a human-readable summary
+    #[arg(long)]
+    json: bool,
+}
+
+#[cfg(feature = "remote-sync")]
+#[derive(Debug, Args)]
+struct PipeExportArgs {
+    #[arg(long = "domains", required = true)]
+    domains: Vec<String>,
+    #[command(flatten)]
+    runtime: RuntimeArgs,
+    #[arg(long, alias = "source")]
+    from: Option<String>,
+}
+
+#[cfg(feature = "remote-sync")]
+#[derive(Debug, Args)]
+struct PipeImportArgs {
+    #[arg(long = "domains", required = true)]
+    domains: Vec<String>,
+    #[command(flatten)]
+    runtime: RuntimeArgs,
+    #[arg(long, alias = "target")]
+    to: Option<String>,
+    #[arg(long = "target-profile")]
+    target_profile: Option<PathBuf>,
+    #[arg(long = "target-binary")]
+    target_binary: Option<PathBuf>,
+    #[arg(long = "write-profile")]
+    write_profile: bool,
+    #[arg(long = "dry-run")]
+    dry_run: bool,
+}
+
+#[cfg(feature = "remote-sync")]
+#[derive(Debug, Args)]
+struct VaultArgs {
+    #[command(subcommand)]
+    command: VaultCommand,
+}
+
+#[cfg(feature = "remote-sync")]
+#[derive(Debug, Subcommand)]
+enum VaultCommand {
+    /// Initialize a local identity and point cookie-bridge at a synced vault directory
+    Init {
+        /// Synced folder path (`iCloud` Drive, Dropbox, `OneDrive`, Syncthing, or private Git repo)
+        #[arg(long)]
+        dir: PathBuf,
+        /// Friendly name for this machine (defaults to hostname or "local")
+        #[arg(long)]
+        name: Option<String>,
+        /// Default snapshot TTL (e.g. 24h, 7d, 30m)
+        #[arg(long, default_value = "24h")]
+        ttl: String,
+    },
+    /// Trust another machine's public key and optionally scope its allowed domains
+    Pair {
+        /// Peer's `cb-key:<base64>` public key
+        #[arg(long)]
+        key: String,
+        /// Friendly name for the peer (e.g. home, office)
+        #[arg(long)]
+        name: String,
+        /// Domains allowed from this peer (repeatable)
+        #[arg(long = "allow-domains")]
+        allow_domains: Vec<String>,
+    },
+    /// Remove a trusted peer by name
+    Unpair {
+        /// Peer name to remove
+        name: String,
+    },
+    /// Show vault directory, local identity fingerprint, paired peers, and snapshot counts
+    Status {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Encrypt and write a snapshot for trusted peer(s) into the vault directory
+    Push {
+        /// Domains to export (e.g. github.com vercel.com)
+        #[arg(required = true)]
+        domains: Vec<String>,
+        /// Source browser (defaults to auto-detected)
+        #[arg(long, alias = "source")]
+        from: Option<String>,
+        /// Override snapshot TTL (e.g. 12h, 24h, 7d)
+        #[arg(long)]
+        ttl: Option<String>,
+        /// Encrypt only for this named peer (default: all paired peers)
+        #[arg(long = "to-peer")]
+        to_peer: Option<String>,
+        #[command(flatten)]
+        runtime: RuntimeArgs,
+    },
+    /// Decrypt valid snapshots addressed to this machine and import them locally
+    Pull {
+        /// Restrict import to these domains (intersected with each peer's allowlist)
+        #[arg(long = "domains")]
+        domains: Vec<String>,
+        /// Destination (diting, chrome, brave, firefox, ...)
+        #[arg(long, alias = "target")]
+        to: Option<String>,
+        #[arg(long = "write-profile")]
+        write_profile: bool,
+        #[arg(long = "dry-run")]
+        dry_run: bool,
+        /// Keep snapshot files after importing (default deletes them on success)
+        #[arg(long)]
+        keep: bool,
+        #[command(flatten)]
+        runtime: RuntimeArgs,
+    },
 }
 
 #[derive(Debug, Args, Clone)]
@@ -200,6 +459,14 @@ impl Cli {
             Command::Config(args) => args.init,
             Command::Browsers(args) => !args.json,
             Command::Targets(args) => !args.json,
+            #[cfg(feature = "remote-sync")]
+            Command::Vault(args) => !matches!(args.command, VaultCommand::Status { json: true }),
+            #[cfg(feature = "remote-sync")]
+            Command::Peers(args) => !args.json,
+            #[cfg(feature = "remote-sync")]
+            Command::PipeExport(_) | Command::PipeImport(_) => false,
+            #[cfg(feature = "pq-backup")]
+            Command::Backup(args) => !matches!(args.command, BackupCommand::Status { json: true, .. }),
         }
     }
 }
@@ -226,7 +493,7 @@ fn main() -> ExitCode {
 #[tokio::main]
 async fn run_cli(cli: Cli) -> ExitCode {
     init_tracing();
-    match run(cli).await {
+    match Box::pin(run(cli)).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("error: {error:#}");
@@ -256,6 +523,16 @@ async fn run(cli: Cli) -> Result<()> {
         Command::Browsers(args) => browsers_command(&args),
         Command::Targets(args) => targets_command(&args).await,
         Command::Launch(args) => launch_command(&args).await,
+        #[cfg(feature = "remote-sync")]
+        Command::Vault(args) => vault_command(args, cli.config.as_deref()).await,
+        #[cfg(feature = "remote-sync")]
+        Command::Peers(args) => peers_command(&args),
+        #[cfg(feature = "remote-sync")]
+        Command::PipeExport(args) => pipe_export_command(args, cli.config.as_deref()).await,
+        #[cfg(feature = "remote-sync")]
+        Command::PipeImport(args) => pipe_import_command(args, cli.config.as_deref()).await,
+        #[cfg(feature = "pq-backup")]
+        Command::Backup(args) => Box::pin(backup_command(args, cli.config.as_deref())).await,
     }
 }
 
@@ -275,6 +552,10 @@ async fn sync_command(args: SyncArgs, config_path: Option<&std::path::Path>) -> 
         runtime.profile = runtime.profile.or(config.chromium_profile);
         runtime.chromium = runtime.chromium.or(config.chromium_binary);
     }
+    #[cfg(feature = "pq-backup")]
+    let backup_domains = args.domains.clone();
+    #[cfg(feature = "pq-backup")]
+    let backup_from = args.from.clone();
     let results = sync::run(
         &settings,
         sync::SyncRequest {
@@ -295,7 +576,17 @@ async fn sync_command(args: SyncArgs, config_path: Option<&std::path::Path>) -> 
     )
     .await?;
 
-    print_results(results, args.json)
+    let status = print_results(results, args.json);
+    #[cfg(feature = "pq-backup")]
+    if status.is_ok()
+        && !args.dry_run
+        && let Err(err) =
+            maybe_auto_backup(config_path, &settings, &backup_domains, backup_from.as_deref())
+                .await
+    {
+        tracing::warn!("auto_on_sync backup failed: {err:#}");
+    }
+    status
 }
 
 fn print_results(results: Vec<sync::DomainResult>, json: bool) -> Result<()> {
@@ -682,4 +973,697 @@ fn config_command(args: &ConfigArgs, config_path: Option<&std::path::Path>) -> R
 
 fn plural(count: usize) -> &'static str {
     if count == 1 { "" } else { "s" }
+}
+
+#[cfg(feature = "remote-sync")]
+fn peers_command(args: &PeersArgs) -> Result<()> {
+    use cookie_bridge::peers::{PeerStore, default_peers_path, key_fingerprint, parse_public_key};
+    let path = default_peers_path();
+    let store = PeerStore::load(&path)?;
+    if args.json {
+        println!("{}", serde_json::to_string_pretty(&store)?);
+        return Ok(());
+    }
+    println!("peers file: {}", path.display());
+    if let Some(ref local) = store.local {
+        let fp = parse_public_key(&local.public_key)
+            .map(|k| key_fingerprint(&k))
+            .unwrap_or_default();
+        println!("local: {} ({fp})", local.name);
+        println!("  public key: {}", local.public_key);
+    } else {
+        println!("local: (not initialized; run `cookie-bridge vault init --dir <PATH>`)");
+    }
+    if store.peers.is_empty() {
+        println!("trusted peers: none");
+    } else {
+        println!("trusted peers ({}):", store.peers.len());
+        for peer in &store.peers {
+            let fp = parse_public_key(&peer.public_key)
+                .map(|k| key_fingerprint(&k))
+                .unwrap_or_default();
+            let allow = if peer.allow_domains.is_empty() {
+                "none".to_string()
+            } else {
+                peer.allow_domains.join(", ")
+            };
+            println!("  {} ({fp}) allow=[{allow}]", peer.name);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(feature = "remote-sync")]
+async fn pipe_export_command(args: PipeExportArgs, config_path: Option<&Path>) -> Result<()> {
+    use cookie_bridge::remote_proto::{Frame, write_frame};
+    let (_, settings) = load_settings(config_path, &args.runtime)?;
+    let bundle = sync::export_cookies_bundle(
+        &settings,
+        args.from.as_deref(),
+        Some(settings.profile.as_path()),
+        Some(settings.chromium.as_path()),
+        &args.domains,
+    )
+    .await?;
+    let mut stdout = tokio::io::stdout();
+    write_frame(&mut stdout, &Frame::Bundle(bundle)).await
+}
+
+#[cfg(feature = "remote-sync")]
+async fn pipe_import_command(args: PipeImportArgs, config_path: Option<&Path>) -> Result<()> {
+    use cookie_bridge::remote_proto::{Frame, SyncAck, read_frame, write_frame};
+    let (_, settings) = load_settings(config_path, &args.runtime)?;
+    let stdin = tokio::io::stdin();
+    let mut reader = tokio::io::BufReader::new(stdin);
+    let Frame::Bundle(bundle) = read_frame(&mut reader).await? else {
+        anyhow::bail!("expected cookie bundle frame on stdin");
+    };
+    let received_count = bundle.cookies.len();
+    let (results, rejected_count) = sync::import_cookies_bundle(
+        &settings,
+        args.to.as_deref(),
+        args.target_profile.as_deref(),
+        args.target_binary.as_deref(),
+        args.write_profile,
+        args.dry_run,
+        &args.domains,
+        "ssh-pipe",
+        bundle.cookies.clone(),
+    )
+    .await?;
+    let ok = results.iter().all(|r| r.error.is_none());
+    let imported_count = results.iter().map(|r| r.cookie_count).sum();
+    let message = results
+        .iter()
+        .find_map(|r| r.error.clone());
+    let mut stdout = tokio::io::stdout();
+    write_frame(
+        &mut stdout,
+        &Frame::Ack(SyncAck {
+            ok,
+            received_count,
+            imported_count,
+            rejected_count,
+            message,
+        }),
+    )
+    .await
+}
+
+#[cfg(feature = "remote-sync")]
+#[allow(clippy::too_many_lines)]
+async fn vault_command(args: VaultArgs, config_path: Option<&Path>) -> Result<()> {
+    use cookie_bridge::peers::{PeerStore, default_peers_path, key_fingerprint, parse_public_key};
+    use cookie_bridge::remote_proto::{filter_incoming, merge_cookies, now_unix_secs};
+    use cookie_bridge::vault::{
+        VaultConfig, default_vault_config_path, list_snapshots, load_default_context,
+        load_incoming_for_local, parse_ttl, seal_bundle, write_envelope_atomic,
+    };
+
+    match args.command {
+        VaultCommand::Init { dir, name, ttl } => {
+            let ttl_secs = parse_ttl(&ttl)?;
+            std::fs::create_dir_all(&dir)?;
+            let vault_cfg = VaultConfig {
+                vault_dir: dir.clone(),
+                default_ttl_secs: ttl_secs,
+            };
+            let vault_cfg_path = default_vault_config_path();
+            vault_cfg.save(&vault_cfg_path)?;
+
+            let peers_path = default_peers_path();
+            let mut store = PeerStore::load(&peers_path)?;
+            let machine_name = name.unwrap_or_else(|| {
+                std::env::var("HOSTNAME")
+                    .or_else(|_| std::env::var("COMPUTERNAME"))
+                    .unwrap_or_else(|_| "local".to_string())
+            });
+            let local = store.ensure_local(&machine_name)?.clone();
+            store.save(&peers_path)?;
+            let fp = key_fingerprint(&parse_public_key(&local.public_key)?);
+            println!("vault initialized: {}", dir.display());
+            println!("config: {}", vault_cfg_path.display());
+            println!("local identity: {} ({fp})", local.name);
+            println!("share this key with your other machine:");
+            println!("  {}", local.public_key);
+            Ok(())
+        }
+        VaultCommand::Pair {
+            key,
+            name,
+            allow_domains,
+        } => {
+            let peers_path = default_peers_path();
+            let mut store = PeerStore::load(&peers_path)?;
+            let entry = store.add_peer(&name, &key, &allow_domains)?;
+            store.save(&peers_path)?;
+            let fp = key_fingerprint(&parse_public_key(&entry.public_key)?);
+            println!("paired peer '{}' ({fp})", entry.name);
+            if entry.allow_domains.is_empty() {
+                println!("  note: no --allow-domains set; incoming cookies from this peer will be rejected until you set them");
+            } else {
+                println!("  allow-domains: {}", entry.allow_domains.join(", "));
+            }
+            Ok(())
+        }
+        VaultCommand::Unpair { name } => {
+            let peers_path = default_peers_path();
+            let mut store = PeerStore::load(&peers_path)?;
+            if store.remove_peer(&name) {
+                store.save(&peers_path)?;
+                println!("unpaired peer '{name}'");
+                Ok(())
+            } else {
+                anyhow::bail!("no paired peer named '{name}'")
+            }
+        }
+        VaultCommand::Status { json } => {
+            let (vault_cfg, store, _) = load_default_context()?;
+            let snapshots = list_snapshots(&vault_cfg.vault_dir)?;
+            let now = now_unix_secs();
+            let active = snapshots
+                .iter()
+                .filter(|(_, e)| e.expires_at == 0 || now <= e.expires_at)
+                .count();
+            let expired = snapshots.len() - active;
+            if json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "vault_dir": vault_cfg.vault_dir,
+                        "default_ttl_secs": vault_cfg.default_ttl_secs,
+                        "local": store.local.as_ref().map(|l| serde_json::json!({
+                            "name": l.name,
+                            "public_key": l.public_key,
+                        })),
+                        "peers": store.peers,
+                        "snapshots_active": active,
+                        "snapshots_expired": expired,
+                    }))?
+                );
+                return Ok(());
+            }
+            println!("vault dir: {}", vault_cfg.vault_dir.display());
+            println!("default ttl: {}s", vault_cfg.default_ttl_secs);
+            if let Some(ref local) = store.local {
+                let fp = parse_public_key(&local.public_key)
+                    .map(|k| key_fingerprint(&k))
+                    .unwrap_or_default();
+                println!("local: {} ({fp})", local.name);
+            }
+            println!("paired peers: {}", store.peers.len());
+            println!("snapshots: {active} active, {expired} expired");
+            Ok(())
+        }
+        VaultCommand::Push {
+            domains,
+            from,
+            ttl,
+            to_peer,
+            runtime,
+        } => {
+            let (vault_cfg, store, _) = load_default_context()?;
+            let local = store
+                .local
+                .as_ref()
+                .ok_or_else(|| anyhow::anyhow!("local identity missing; run `vault init` first"))?;
+            let ttl_secs = match ttl {
+                Some(ref s) => parse_ttl(s)?,
+                None => vault_cfg.default_ttl_secs,
+            };
+            let (_, settings) = load_settings(config_path, &runtime)?;
+            let bundle = sync::export_cookies_bundle(
+                &settings,
+                from.as_deref(),
+                Some(settings.profile.as_path()),
+                Some(settings.chromium.as_path()),
+                &domains,
+            )
+            .await?;
+            let targets: Vec<_> = if let Some(ref name) = to_peer {
+                let peer = store
+                    .find_by_name(name)
+                    .ok_or_else(|| anyhow::anyhow!("unknown peer '{name}'"))?;
+                vec![peer]
+            } else {
+                store.peers.iter().collect()
+            };
+            if targets.is_empty() {
+                anyhow::bail!("no paired peers; run `cookie-bridge vault pair` first");
+            }
+            for peer in targets {
+                let recipient_pk = parse_public_key(&peer.public_key)?;
+                let envelope = seal_bundle(
+                    &bundle,
+                    &local.name,
+                    &local.public_key,
+                    &peer.name,
+                    &recipient_pk,
+                    ttl_secs,
+                )?;
+                let path = write_envelope_atomic(&vault_cfg.vault_dir, &envelope)?;
+                println!(
+                    "pushed {} cookie{} for {} -> {} ({})",
+                    bundle.cookies.len(),
+                    plural(bundle.cookies.len()),
+                    bundle.domains.join(", "),
+                    peer.name,
+                    path.display()
+                );
+            }
+            Ok(())
+        }
+        VaultCommand::Pull {
+            domains,
+            to,
+            write_profile,
+            dry_run,
+            keep,
+            runtime,
+        } => {
+            let (vault_cfg, store, _) = load_default_context()?;
+            let (_, settings) = load_settings(config_path, &runtime)?;
+            let (incoming, skipped_expired) =
+                load_incoming_for_local(&vault_cfg.vault_dir, &store)?;
+            if skipped_expired > 0 {
+                println!("cleaned up {skipped_expired} expired snapshot{}", plural(skipped_expired));
+            }
+            if incoming.is_empty() {
+                println!("no new snapshots addressed to this machine");
+                return Ok(());
+            }
+            let mut merged_cookies = Vec::new();
+            let mut effective_domains = Vec::new();
+            let mut consumed_paths = Vec::new();
+            let mut total_rejected = 0usize;
+
+            for snap in incoming {
+                let path = snap.path;
+                let sender_name = snap.sender_name;
+                let bundle = snap.bundle;
+                let allow_domains = snap.allow_domains;
+                let allowed: Vec<String> = if domains.is_empty() {
+                    allow_domains
+                } else {
+                    domains
+                        .iter()
+                        .filter(|d| allow_domains.iter().any(|a| a.eq_ignore_ascii_case(d)))
+                        .cloned()
+                        .collect()
+                };
+                let (accepted, rejected) =
+                    filter_incoming(bundle.cookies.clone(), &allowed, &settings.blocked_domains);
+                total_rejected += rejected;
+                println!(
+                    "decrypted snapshot from '{sender_name}': {} accepted, {rejected} rejected",
+                    accepted.len()
+                );
+                for d in allowed {
+                    if !effective_domains.contains(&d) {
+                        effective_domains.push(d);
+                    }
+                }
+                merged_cookies = merge_cookies(merged_cookies, accepted);
+                consumed_paths.push(path);
+            }
+            if effective_domains.is_empty() || merged_cookies.is_empty() {
+                println!("no accepted cookies to import ({total_rejected} rejected by policy)");
+                return Ok(());
+            }
+            let (results, _) = sync::import_cookies_bundle(
+                &settings,
+                to.as_deref(),
+                runtime.profile.as_deref(),
+                runtime.chromium.as_deref(),
+                write_profile,
+                dry_run,
+                &effective_domains,
+                "vault",
+                merged_cookies,
+            )
+            .await?;
+            let all_ok = results.iter().all(|r| r.error.is_none());
+            print_results(results, false)?;
+            if all_ok && !keep && !dry_run {
+                for path in consumed_paths {
+                    let _ = std::fs::remove_file(&path);
+                }
+            }
+            if all_ok {
+                Ok(())
+            } else {
+                anyhow::bail!("one or more domains failed to import")
+            }
+        }
+    }
+}
+
+#[cfg(feature = "pq-backup")]
+async fn maybe_auto_backup(
+    _config_path: Option<&std::path::Path>,
+    settings: &cookie_bridge::config::Settings,
+    domains: &[String],
+    from: Option<&str>,
+) -> Result<()> {
+    use cookie_bridge::pq_backup::{
+        BackupConfig, BackupKeypair, default_backup_config_path, load_keyfile, random_blob_id,
+        resolve_passphrase, seal_backup,
+    };
+    use cookie_bridge::pq_backup_store::push_envelope;
+
+    let cfg_path = default_backup_config_path();
+    if !cfg_path.exists() {
+        return Ok(());
+    }
+    let cfg = BackupConfig::load(&cfg_path)?;
+    if !cfg.auto_on_sync {
+        return Ok(());
+    }
+    let effective_domains: Vec<String> = if domains.is_empty() {
+        cfg.allowed_domains.clone()
+    } else {
+        domains.to_vec()
+    };
+    if effective_domains.is_empty() {
+        return Ok(());
+    }
+
+    let key_path = cfg.resolved_key_file(None);
+    let keyfile = load_keyfile(&key_path)?;
+    let pass = if keyfile.encrypted {
+        resolve_passphrase(None, Some(&keyfile.key_id), cfg.use_keyring, false, false)?
+    } else {
+        None
+    };
+    let kp = BackupKeypair::from_keyfile(&keyfile, pass.as_deref().map(String::as_str))?;
+    let bundle = sync::export_cookies_bundle(
+        settings,
+        from,
+        Some(settings.profile.as_path()),
+        Some(settings.chromium.as_path()),
+        &effective_domains,
+    )
+    .await?;
+    let host = std::env::var("HOSTNAME")
+        .or_else(|_| std::env::var("COMPUTERNAME"))
+        .unwrap_or_else(|_| "local".to_string());
+    let envelope = seal_backup(&kp.public_key(), &bundle, &host, &random_blob_id())?;
+    let dest = push_envelope(&cfg, &envelope).await?;
+    eprintln!("auto-backup pushed encrypted snapshot to {dest}");
+    Ok(())
+}
+
+#[cfg(feature = "pq-backup")]
+#[allow(clippy::too_many_lines)]
+async fn backup_command(args: BackupArgs, config_path: Option<&std::path::Path>) -> Result<()> {
+    use cookie_bridge::pq_backup::{
+        BackupConfig, BackupKeypair, default_backup_config_path, default_key_file_path,
+        keyring_set, load_keyfile, open_backup, random_blob_id, resolve_passphrase, seal_backup,
+    };
+    use cookie_bridge::pq_backup_store::{list_envelopes, push_envelope};
+    use cookie_bridge::remote_proto::filter_incoming;
+
+    match args.command {
+        BackupCommand::Keygen {
+            out,
+            passphrase,
+            keyring,
+            force,
+        } => {
+            let path = out.unwrap_or_else(default_key_file_path);
+            if path.exists() && !force {
+                anyhow::bail!(
+                    "keyfile already exists at {} (pass --force to overwrite)",
+                    path.display()
+                );
+            }
+            let kp = BackupKeypair::generate();
+            let pass = if passphrase {
+                resolve_passphrase(None, Some(&kp.key_id), false, true, true)?
+            } else {
+                None
+            };
+            kp.save_to_path(&path, pass.as_deref().map(String::as_str))?;
+            if keyring && let Some(p) = pass.as_deref() {
+                keyring_set(&kp.key_id, p)?;
+                println!("stored passphrase in OS keyring for key {}", kp.key_id);
+            }
+            println!("generated hybrid ML-KEM-768 + X25519 backup key {}", kp.key_id);
+            println!("keyfile: {} (mode 0600, NEVER upload this file)", path.display());
+            println!("protected at rest: {}", if pass.is_some() { "Argon2id passphrase" } else { "file permissions only" });
+            Ok(())
+        }
+        BackupCommand::Init {
+            backend,
+            target,
+            key_file,
+            use_keyring,
+            auto_on_sync,
+            keep_snapshots,
+            s3_endpoint,
+            s3_region,
+            gist_id,
+            allow_domains,
+        } => {
+            let backend = backend.to_ascii_lowercase();
+            if !matches!(backend.as_str(), "folder" | "git" | "gist" | "s3") {
+                anyhow::bail!("unsupported backend `{backend}` (expected folder, git, gist, or s3)");
+            }
+            let cfg = BackupConfig {
+                backend,
+                target,
+                key_file,
+                use_keyring,
+                auto_on_sync,
+                keep_snapshots,
+                s3_endpoint,
+                s3_region,
+                s3_bucket: None,
+                s3_prefix: None,
+                gist_id,
+                allowed_domains: allow_domains,
+            };
+            let cfg_path = default_backup_config_path();
+            cfg.save(&cfg_path)?;
+            println!("backup config saved: {}", cfg_path.display());
+            println!("backend: {} -> {}", cfg.backend, cfg.target);
+            println!("auto_on_sync: {}", cfg.auto_on_sync);
+            Ok(())
+        }
+        BackupCommand::Push {
+            domains,
+            from,
+            key_file,
+            runtime,
+        } => {
+            let cfg = BackupConfig::load(&default_backup_config_path())?;
+            let (_, settings) = load_settings(config_path, &runtime)?;
+            let effective_domains = if domains.is_empty() {
+                cfg.allowed_domains.clone()
+            } else {
+                domains
+            };
+            if effective_domains.is_empty() {
+                anyhow::bail!("specify --domains or configure allowed_domains in backup.toml");
+            }
+            let key_path = cfg.resolved_key_file(key_file.as_deref());
+            let kf = load_keyfile(&key_path)?;
+            let pass = if kf.encrypted {
+                resolve_passphrase(None, Some(&kf.key_id), cfg.use_keyring, true, false)?
+            } else {
+                None
+            };
+            let kp = BackupKeypair::from_keyfile(&kf, pass.as_deref().map(String::as_str))?;
+            let bundle = sync::export_cookies_bundle(
+                &settings,
+                from.as_deref(),
+                runtime.profile.as_deref(),
+                runtime.chromium.as_deref(),
+                &effective_domains,
+            )
+            .await?;
+            let host = std::env::var("HOSTNAME")
+                .or_else(|_| std::env::var("COMPUTERNAME"))
+                .unwrap_or_else(|_| "local".to_string());
+            let blob_id = random_blob_id();
+            let envelope = seal_backup(&kp.public_key(), &bundle, &host, &blob_id)?;
+            let dest = push_envelope(&cfg, &envelope).await?;
+            println!(
+                "pushed encrypted backup {blob_id} (key {}, {} {}) -> {dest}",
+                kp.key_id,
+                bundle.cookies.len(),
+                plural(bundle.cookies.len())
+            );
+            Ok(())
+        }
+        BackupCommand::Pull {
+            domains,
+            to,
+            write_profile,
+            dry_run,
+            key_file,
+            runtime,
+        } => {
+            let cfg = BackupConfig::load(&default_backup_config_path())?;
+            let (_, settings) = load_settings(config_path, &runtime)?;
+            let key_path = cfg.resolved_key_file(key_file.as_deref());
+            let kf = load_keyfile(&key_path)?;
+            let pass = if kf.encrypted {
+                resolve_passphrase(None, Some(&kf.key_id), cfg.use_keyring, true, false)?
+            } else {
+                None
+            };
+            let kp = BackupKeypair::from_keyfile(&kf, pass.as_deref().map(String::as_str))?;
+            let blobs = list_envelopes(&cfg).await?;
+            if blobs.is_empty() {
+                println!("no encrypted backup blobs found at {} ({})", cfg.backend, cfg.target);
+                return Ok(());
+            }
+            let matching = blobs
+                .into_iter()
+                .find(|(meta, _)| meta.key_id == kp.key_id)
+                .ok_or_else(|| anyhow::anyhow!("no backup blob matches local key {}", kp.key_id))?;
+            let opened = open_backup(&matching.1, &kp)?;
+            let allowed = if domains.is_empty() {
+                opened.bundle.domains.clone()
+            } else {
+                domains
+            };
+            let (accepted, rejected) =
+                filter_incoming(opened.bundle.cookies.clone(), &allowed, &settings.blocked_domains);
+            println!(
+                "decrypted backup {} from '{}': {} accepted, {rejected} rejected",
+                matching.0.name,
+                opened.source_host,
+                accepted.len()
+            );
+            if accepted.is_empty() {
+                return Ok(());
+            }
+            let (results, _) = sync::import_cookies_bundle(
+                &settings,
+                to.as_deref(),
+                runtime.profile.as_deref(),
+                runtime.chromium.as_deref(),
+                write_profile,
+                dry_run,
+                &allowed,
+                "pq-backup",
+                accepted,
+            )
+            .await?;
+            print_results(results, false)
+        }
+        BackupCommand::Status { json, key_file } => {
+            let cfg_path = default_backup_config_path();
+            let cfg = BackupConfig::load(&cfg_path)?;
+            let key_path = cfg.resolved_key_file(key_file.as_deref());
+            let kf = load_keyfile(&key_path).ok();
+            let blobs = list_envelopes(&cfg).await.unwrap_or_default();
+            if json {
+                let items: Vec<_> = blobs
+                    .iter()
+                    .map(|(m, _)| {
+                        serde_json::json!({
+                            "name": m.name,
+                            "key_id": m.key_id,
+                            "size_bytes": m.size_bytes,
+                        })
+                    })
+                    .collect();
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({
+                        "config": cfg_path.display().to_string(),
+                        "backend": cfg.backend,
+                        "target": cfg.target,
+                        "auto_on_sync": cfg.auto_on_sync,
+                        "key_file": key_path.display().to_string(),
+                        "key_id": kf.as_ref().map(|k| &k.key_id),
+                        "key_encrypted": kf.as_ref().map(|k| k.encrypted),
+                        "blobs": items,
+                    }))?
+                );
+                return Ok(());
+            }
+            println!("config: {}", cfg_path.display());
+            println!("backend: {} -> {}", cfg.backend, cfg.target);
+            println!("auto_on_sync: {}", cfg.auto_on_sync);
+            if let Some(k) = kf {
+                println!(
+                    "local key: {} (encrypted: {})",
+                    k.key_id,
+                    if k.encrypted { "yes (Argon2id)" } else { "no" }
+                );
+            } else {
+                println!("local key: not found at {}", key_path.display());
+            }
+            println!("stored blobs: {}", blobs.len());
+            for (meta, _) in blobs {
+                println!("  {} (key {}, {} bytes)", meta.name, meta.key_id, meta.size_bytes);
+            }
+            Ok(())
+        }
+        BackupCommand::Verify { key_file } => {
+            let cfg = BackupConfig::load(&default_backup_config_path())?;
+            let key_path = cfg.resolved_key_file(key_file.as_deref());
+            let kf = load_keyfile(&key_path)?;
+            let pass = if kf.encrypted {
+                resolve_passphrase(None, Some(&kf.key_id), cfg.use_keyring, true, false)?
+            } else {
+                None
+            };
+            let kp = BackupKeypair::from_keyfile(&kf, pass.as_deref().map(String::as_str))?;
+            let blobs = list_envelopes(&cfg).await?;
+            let mut ok_count = 0usize;
+            for (meta, env) in blobs {
+                if meta.key_id != kp.key_id {
+                    println!("SKIP {} (encrypted for key {})", meta.name, meta.key_id);
+                    continue;
+                }
+                let opened = open_backup(&env, &kp)?;
+                ok_count += 1;
+                println!(
+                    "OK   {} ({} {}, host '{}')",
+                    meta.name,
+                    opened.bundle.cookies.len(),
+                    plural(opened.bundle.cookies.len()),
+                    opened.source_host
+                );
+            }
+            println!("verified {ok_count} backup snapshot(s)");
+            Ok(())
+        }
+        BackupCommand::RotateKey {
+            key_file,
+            passphrase,
+            keyring,
+        } => {
+            let path = key_file.unwrap_or_else(default_key_file_path);
+            let backup_path = if path.exists() {
+                let old_id = load_keyfile(&path).map_or_else(|_| "old".to_string(), |k| k.key_id);
+                let rotated = path.with_extension(format!("key.{old_id}.bak"));
+                std::fs::copy(&path, &rotated)?;
+                Some(rotated)
+            } else {
+                None
+            };
+            let kp = BackupKeypair::generate();
+            let pass = if passphrase {
+                resolve_passphrase(None, Some(&kp.key_id), false, true, true)?
+            } else {
+                None
+            };
+            kp.save_to_path(&path, pass.as_deref().map(String::as_str))?;
+            if keyring && let Some(p) = pass.as_deref() {
+                keyring_set(&kp.key_id, p)?;
+            }
+            if let Some(old) = backup_path {
+                println!("archived previous key to {}", old.display());
+            }
+            println!("rotated backup key to {}", kp.key_id);
+            println!("run `cookie-bridge backup push` to write a new snapshot with this key");
+            Ok(())
+        }
+    }
 }

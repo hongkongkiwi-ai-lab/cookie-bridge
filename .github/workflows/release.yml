@@ -296,9 +296,101 @@ jobs:
         if: env.HOMEBREW_TAP_TOKEN == ''
         run: echo "HOMEBREW_TAP_TOKEN is not configured; tap will sync on its scheduled poll."
 
+  variant-binaries:
+    name: Build cookie-sync (full) and cookie-sync-local (${{ matrix.target }})
+    needs: release
+    if: github.event_name != 'workflow_dispatch' || inputs.publish
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-unknown-linux-gnu
+            ext: ""
+            archive: tar.gz
+          - os: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            ext: ""
+            archive: tar.gz
+          - os: macos-15
+            target: aarch64-apple-darwin
+            ext: ""
+            archive: tar.gz
+          - os: macos-15-intel
+            target: x86_64-apple-darwin
+            ext: ""
+            archive: tar.gz
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            ext: ".exe"
+            archive: zip
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Build and package cookie-sync (full) and cookie-sync-local
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET="${{ matrix.target }}"
+          EXT="${{ matrix.ext }}"
+          ARCHIVE="${{ matrix.archive }}"
+          mkdir -p out stage/full stage/local
+
+          # Full build: local sync + remote sync + PQ zero-knowledge backups
+          cargo build --release --locked --target "$TARGET" --features full
+          cp "target/${TARGET}/release/cookie-bridge${EXT}" "stage/full/cookie-sync${EXT}"
+          if [ -z "$EXT" ]; then chmod 755 "stage/full/cookie-sync${EXT}"; fi
+
+          # Local-only build: strictly no remote sync, vault, peers, or backup code
+          cargo build --release --locked --target "$TARGET" --no-default-features
+          cp "target/${TARGET}/release/cookie-bridge${EXT}" "stage/local/cookie-sync-local${EXT}"
+          if [ -z "$EXT" ]; then chmod 755 "stage/local/cookie-sync-local${EXT}"; fi
+
+          # Smoke-check feature boundaries
+          FULL_HELP=$("stage/full/cookie-sync${EXT}" --help)
+          LOCAL_HELP=$("stage/local/cookie-sync-local${EXT}" --help)
+          for cmd in backup vault peers; do
+            grep -qw "$cmd" <<<"$FULL_HELP" || { echo "Expected '$cmd' in cookie-sync --help"; exit 1; }
+            if grep -qw "$cmd" <<<"$LOCAL_HELP"; then
+              echo "Unexpected '$cmd' in cookie-sync-local --help"
+              exit 1
+            fi
+          done
+
+          # Archive with checksums
+          if [ "$ARCHIVE" = "tar.gz" ]; then
+            tar -czf "out/cookie-sync-${TAG}-${TARGET}.tar.gz" -C stage/full "cookie-sync${EXT}"
+            tar -czf "out/cookie-sync-local-${TAG}-${TARGET}.tar.gz" -C stage/local "cookie-sync-local${EXT}"
+          else
+            (cd stage/full && zip -q "../../out/cookie-sync-${TAG}-${TARGET}.zip" "cookie-sync${EXT}")
+            (cd stage/local && zip -q "../../out/cookie-sync-local-${TAG}-${TARGET}.zip" "cookie-sync-local${EXT}")
+          fi
+          (
+            cd out
+            for f in cookie-sync-*."${ARCHIVE}"; do
+              sha256sum "$f" > "${f}.sha256"
+            done
+          )
+
+          gh release upload "$TAG" out/* --repo "$GITHUB_REPOSITORY" --clobber
+          echo "Uploaded \`cookie-sync\` (full) and \`cookie-sync-local\` (local-only) for \`${TARGET}\`." >> "$GITHUB_STEP_SUMMARY"
+
   update-release-notes:
     name: Add package install links to release notes
-    needs: [release, container, publish-crate, linux-packages, windows-zip]
+    needs: [release, container, publish-crate, linux-packages, windows-zip, variant-binaries]
     if: github.event_name != 'workflow_dispatch' || inputs.publish
     runs-on: ubuntu-latest
     permissions:
@@ -322,6 +414,7 @@ jobs:
             cat <<EOF
           ## Packages
 
+          - **Prebuilt feature variants:** \`cookie-sync-${TAG}-<target>.tar.gz|.zip\` (full: local + remote sync + PQ backups) and \`cookie-sync-local-${TAG}-<target>.tar.gz|.zip\` (strictly local-only; nothing leaves machine)
           - **Homebrew (macOS/Linux):** \`brew install hongkongkiwi-ai-lab/cookie-bridge/cookie-bridge\`
           - **Cargo Binstall (prebuilt):** \`cargo binstall cookie-bridge\`
           - **Cargo / crates.io:** \`cargo install cookie-bridge --locked\` (source archive: \`cookie-bridge-${VERSION}.crate\`)
