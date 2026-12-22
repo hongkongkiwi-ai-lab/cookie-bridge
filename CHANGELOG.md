@@ -3,6 +3,12 @@
 All notable changes to this project are documented here. The format follows
 Keep a Changelog, and the project uses semantic versioning.
 
+## [Unreleased]
+
+### Added
+
+- Human-only ASCII CLI banner on interactive TTYs for `doctor`, `browsers`, and `targets` (automatically suppressed for MCP, `--json`, `--no-banner`, non-TTY pipes, `NO_COLOR`, CI, and AI coding agents).
+
 ## [0.7.0] - 2026-12-20
 
 ### Added
