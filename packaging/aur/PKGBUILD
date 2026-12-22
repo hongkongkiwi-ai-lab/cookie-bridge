@@ -1,6 +1,6 @@
 # Maintainer: Hong Kong Kiwi AI Lab <andy+github@savage.hk>
 pkgname=cookie-bridge-bin
-pkgver=0.7.0
+pkgver=0.8.0
 pkgrel=1
 pkgdesc='Sync browser cookies and login sessions across Chrome, Chromium, Firefox, Safari, Diting, and AI IDE embedded browsers over CDP (prebuilt binary)'
 arch=('x86_64' 'aarch64')
