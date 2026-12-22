@@ -1,0 +1,65 @@
+name: Browser or AI IDE Support Request
+description: Request support for a new source browser, target browser, or AI IDE embedded preview.
+title: "[Browser Support]: "
+labels: ["enhancement", "browser-support"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check [AGENT-BROWSERS.md](https://github.com/hongkongkiwi-ai-lab/cookie-bridge/blob/main/AGENT-BROWSERS.md) first to see if this browser or AI IDE is already supported or works via `--remote-debugging-port` (CDP).
+
+  - type: input
+    id: app_name
+    attributes:
+      label: Browser or AI IDE Name
+      description: Official name and link to the app or project.
+      placeholder: "e.g., Zen Browser (https://zen-browser.app)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: direction
+    attributes:
+      label: Requested Support Direction
+      options:
+        - Source (read cookies from)
+        - Target (write cookies to)
+        - Both (source and target)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: engine
+    attributes:
+      label: Browser / Preview Engine
+      options:
+        - Chromium / Electron (CDP / DevTools)
+        - Firefox / Gecko (cookies.sqlite)
+        - WebKit / Safari (Cookies.binarycookies)
+        - JCEF (JetBrains)
+        - Other / Unknown
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: platforms
+    attributes:
+      label: Target Operating Systems
+      options:
+        - label: macOS
+        - label: Linux
+        - label: Windows
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Storage, Profile Path, or CDP Details
+      description: Share standard profile path conventions (replace your username with `<user>`), partition layout, or `--remote-debugging-port` behavior. Do not include cookie values or personal data.
+    validations:
+      required: true
+
+  - type: textarea
+    id: references
+    attributes:
+      label: Upstream Documentation / References (Optional)
+      description: Links to docs, source code, or related issues.

@@ -1,0 +1,93 @@
+name: Bug Report
+description: Report a bug in the CLI, MCP server, browser adapter, or Agent Skill.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > [!CAUTION]
+        > **Never post real cookie values, session tokens, local usernames/profile paths, or personal data in a public issue.**
+        > For security vulnerabilities, use [GitHub Private Vulnerability Reporting](https://github.com/hongkongkiwi-ai-lab/cookie-bridge/security/advisories/new) instead.
+
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      description: Which part of cookie-bridge is affected?
+      options:
+        - CLI (`cookie-bridge ...`)
+        - MCP Server (`cookie-bridge mcp`)
+        - Agent Skill (`skills/cookie-bridge`)
+        - Docker / Container
+        - Installation / Packaging
+    validations:
+      required: true
+
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System & Architecture
+      options:
+        - macOS (Apple Silicon)
+        - macOS (Intel)
+        - Linux (x86_64)
+        - Linux (arm64)
+        - Windows (x86_64)
+        - Windows (arm64)
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: cookie-bridge Version
+      description: Output of `cookie-bridge --version` (or commit SHA if built from source).
+      placeholder: "cookie-bridge 0.1.0"
+    validations:
+      required: true
+
+  - type: input
+    id: source_target
+    attributes:
+      label: Source & Target Browser / AI IDE
+      description: Which source browser and target browser or AI IDE preview were you syncing between?
+      placeholder: "e.g., Chrome -> Diting, Safari -> T3 Code (CDP), Firefox -> Cursor"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: What Happened?
+      description: Describe the actual behavior and what you expected to happen.
+    validations:
+      required: true
+
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+      description: Exact command, flags, or MCP tool call (redact sensitive domains or local paths).
+      placeholder: |
+        1. Run `cookie-bridge sync --source chrome --target diting example.com`
+        2. Observe ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: Redacted Diagnostics (Optional)
+      description: Paste redacted output from `cookie-bridge doctor`, `cookie-bridge browsers`, or `cookie-bridge targets`, plus any error messages.
+      render: text
+
+  - type: checkboxes
+    id: safety_checklist
+    attributes:
+      label: Privacy & Verification Checklist
+      options:
+        - label: I have redacted all cookie values, session tokens, personal profile paths, and sensitive domains.
+          required: true
+        - label: I have checked `README.md` / `AGENT-BROWSERS.md` and confirmed this reproduces on the latest release.
+          required: false

@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security Vulnerability (Private Report)
+    url: https://github.com/hongkongkiwi-ai-lab/cookie-bridge/security/advisories/new
+    about: Report security vulnerabilities privately. Never post cookie values, session tokens, or local profile paths in public issues.
+  - name: Supported Browsers & AI IDE Targets
+    url: https://github.com/hongkongkiwi-ai-lab/cookie-bridge/blob/main/AGENT-BROWSERS.md
+    about: Check supported source browsers, target browsers, and AI IDE embedded preview / CDP setup guides.
+  - name: Documentation & Troubleshooting
+    url: https://github.com/hongkongkiwi-ai-lab/cookie-bridge/blob/main/README.md#troubleshooting
+    about: Review setup, macOS Full Disk Access, profile lock, and Diting / CDP troubleshooting steps.
