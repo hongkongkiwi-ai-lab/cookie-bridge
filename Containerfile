@@ -12,7 +12,7 @@ FROM debian:bookworm-slim AS runtime
 ARG DEBIAN_FRONTEND=noninteractive
 
 LABEL org.opencontainers.image.source="https://github.com/hongkongkiwi-ai-lab/cookie-bridge" \
-      org.opencontainers.image.description="Move browser logins between Chromium, Firefox, and AI browsers, as a CLI and MCP server" \
+      org.opencontainers.image.description="Sync browser cookies and login sessions across Chrome, Firefox, Safari, Diting, and AI IDE preview browsers over CDP — Rust CLI and MCP server" \
       org.opencontainers.image.licenses="MIT"
 
 RUN apt-get update && apt-get install -y --no-install-recommends \

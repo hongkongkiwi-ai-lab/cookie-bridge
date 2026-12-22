@@ -1,6 +1,6 @@
 ---
 name: cookie-bridge
-description: Use on request to check T3 Code Preview support or copy one site's cookies between the user's own local browsers or Diting.
+description: Use on request to sync or copy a named domain's browser cookies and login session across Chrome, Chromium, Arc, Brave, Edge, Vivaldi, Opera, Firefox, Zen, LibreWolf, Safari (read-only), Diting, or AI IDE built-in preview browsers (T3 Code, Cursor, VS Code, Codex, Windsurf, Claude, Antigravity) over local CDP. Never print cookie values.
 ---
 
 # Cookie Bridge

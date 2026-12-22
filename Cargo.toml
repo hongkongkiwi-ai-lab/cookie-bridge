@@ -3,13 +3,18 @@ name = "cookie-bridge"
 version = "0.7.0"
 edition = "2024"
 rust-version = "1.89"
-description = "Move browser logins between Chromium, Firefox, and AI browsers, as a CLI and MCP server"
+description = "Sync browser cookies and login sessions across Chrome, Chromium, Firefox, Safari, Diting, and AI IDE embedded browsers over CDP — Rust CLI and MCP server"
 license = "MIT"
 repository = "https://github.com/hongkongkiwi-ai-lab/cookie-bridge"
 documentation = "https://docs.rs/cookie-bridge"
 readme = "README.md"
-keywords = ["chromium", "firefox", "browser", "cookies", "mcp"]
-categories = ["command-line-utilities"]
+keywords = ["cookies", "browser", "cdp", "mcp", "cli"]
+categories = [
+    "command-line-utilities",
+    "development-tools",
+    "authentication",
+    "web-programming",
+]
 exclude = [
     ".github/",
     ".editorconfig",
