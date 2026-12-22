@@ -1,0 +1,30 @@
+name: cookie-bridge
+arch: ${ARCH}
+platform: linux
+version: ${VERSION}
+section: utils
+priority: optional
+maintainer: Hong Kong Kiwi AI Lab <andy+github@savage.hk>
+description: |
+  Sync browser cookies and login sessions across Chrome, Chromium, Firefox,
+  Safari, Diting, and AI IDE embedded browsers over CDP — Rust CLI and MCP server.
+vendor: Hong Kong Kiwi AI Lab
+homepage: https://github.com/hongkongkiwi-ai-lab/cookie-bridge
+license: MIT
+contents:
+  - src: ${BIN_PATH}
+    dst: /usr/bin/cookie-bridge
+    file_info:
+      mode: 0755
+  - src: LICENSE
+    dst: /usr/share/licenses/cookie-bridge/LICENSE
+    file_info:
+      mode: 0644
+  - src: README.md
+    dst: /usr/share/doc/cookie-bridge/README.md
+    file_info:
+      mode: 0644
+  - src: skills/cookie-bridge/SKILL.md
+    dst: /usr/share/cookie-bridge/SKILL.md
+    file_info:
+      mode: 0644

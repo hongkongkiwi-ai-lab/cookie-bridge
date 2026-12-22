@@ -62,17 +62,50 @@ Install the on-demand skill globally (requires the `cookie-bridge` binary on you
 npx skills add hongkongkiwi-ai-lab/cookie-bridge --skill cookie-bridge -g -a codex
 ```
 
-### Cargo (Rust 1.89+)
+### Cargo / `cargo-binstall` (Rust 1.89+)
 
-Build from a tagged Git release or a local checkout:
+Install a prebuilt binary in seconds with [`cargo-binstall`](https://github.com/cargo-bins/cargo-binstall), or build from source:
 
 ```sh
+# Prebuilt binary via cargo-binstall
+cargo binstall cookie-bridge
+
+# From crates.io (once published)
+cargo install cookie-bridge --locked
+
 # From a signed release tag
 cargo install --git https://github.com/hongkongkiwi-ai-lab/cookie-bridge --tag v0.7.0 --locked
 
 # From a local checkout
 cargo install --path . --locked
 ```
+
+### Linux Packages (`.deb`, `.rpm` & Arch AUR)
+
+Starting with the next tagged release, native Debian/Ubuntu (`.deb`) and Fedora/RHEL/openSUSE (`.rpm`) packages for `amd64` and `arm64` are attached to [**GitHub Releases**](https://github.com/hongkongkiwi-ai-lab/cookie-bridge/releases/latest):
+
+```sh
+# Debian / Ubuntu
+sudo apt install ./cookie-bridge_*_amd64.deb
+
+# Fedora / RHEL / openSUSE
+sudo dnf install ./cookie-bridge-*-1.x86_64.rpm
+```
+
+For Arch Linux, a `cookie-bridge-bin` `PKGBUILD` is maintained in [`packaging/aur/PKGBUILD`](packaging/aur/PKGBUILD).
+
+### Nix Flake
+
+Run directly or install into your Nix profile:
+
+```sh
+nix run github:hongkongkiwi-ai-lab/cookie-bridge -- --version
+nix profile install github:hongkongkiwi-ai-lab/cookie-bridge
+```
+
+### Windows (Scoop, Winget & Prebuilt Archives)
+
+A Scoop manifest is maintained in [`packaging/scoop/cookie-bridge.json`](packaging/scoop/cookie-bridge.json), and Winget (`HongKongKiwiAILab.CookieBridge`) releases are wired into the release workflow.
 
 ### Prebuilt Binary Archives (macOS, Linux & Windows)
 
@@ -88,7 +121,7 @@ sha256sum -c SHA256SUMS --ignore-missing
 
 ```powershell
 # Windows PowerShell
-Get-FileHash .\cookie-bridge-v0.7.0-x86_64-pc-windows-msvc.zip -Algorithm SHA256
+Get-FileHash .\cookie-bridge-v0.7.0-x86_64-pc-windows-msvc.tar.gz -Algorithm SHA256
 ```
 
 ### Docker & Apple Containers (GHCR)

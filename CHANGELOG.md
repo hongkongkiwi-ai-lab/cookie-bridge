@@ -8,6 +8,10 @@ Keep a Changelog, and the project uses semantic versioning.
 ### Added
 
 - Human-only ASCII CLI banner on interactive TTYs for `doctor`, `browsers`, and `targets` (automatically suppressed for MCP, `--json`, `--no-banner`, non-TTY pipes, `NO_COLOR`, CI, and AI coding agents).
+- `cargo-binstall` metadata in `Cargo.toml` for instant prebuilt binary installation across macOS, Linux, and Windows.
+- Native Linux `.deb` and `.rpm` (`amd64` / `arm64`) packaging via `packaging/nfpm.yaml` in the release workflow.
+- Windows `.zip` repackaging, Winget release automation (`vedantmgoyal9/winget-releaser`), and Scoop manifest (`packaging/scoop/cookie-bridge.json`).
+- Arch Linux AUR `cookie-bridge-bin` `PKGBUILD` (`packaging/aur/PKGBUILD`) and Nix flake (`flake.nix`).
 
 ## [0.7.0] - 2026-12-20
 

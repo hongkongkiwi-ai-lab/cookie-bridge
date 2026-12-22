@@ -1,0 +1,26 @@
+{
+  "version": "0.7.0",
+  "description": "Sync browser cookies and login sessions across Chrome, Chromium, Firefox, Safari, Diting, and AI IDE embedded browsers over CDP — Rust CLI and MCP server",
+  "homepage": "https://github.com/hongkongkiwi-ai-lab/cookie-bridge",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/hongkongkiwi-ai-lab/cookie-bridge/releases/download/v0.7.0/cookie-bridge-v0.7.0-x86_64-pc-windows-msvc.zip",
+      "hash": ""
+    }
+  },
+  "bin": "cookie-bridge.exe",
+  "checkver": {
+    "github": "https://github.com/hongkongkiwi-ai-lab/cookie-bridge"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/hongkongkiwi-ai-lab/cookie-bridge/releases/download/v$version/cookie-bridge-v$version-x86_64-pc-windows-msvc.zip",
+        "hash": {
+          "url": "$url.sha256"
+        }
+      }
+    }
+  }
+}

@@ -23,11 +23,19 @@ exclude = [
     "assets/",
     "Containerfile",
     "docker/",
+    "flake.lock",
+    "flake.nix",
     "justfile",
+    "packaging/",
     "rust-toolchain.toml",
     "scripts/",
 ]
 default-run = "cookie-bridge"
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-{ target }.tar.gz"
+bin-dir = "{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
 
 [[bin]]
 name = "cookie-bridge"

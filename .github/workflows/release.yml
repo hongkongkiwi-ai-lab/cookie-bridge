@@ -170,6 +170,110 @@ jobs:
           cargo publish --locked
           echo "Published \`cookie-bridge ${VERSION}\` to crates.io." >> "$GITHUB_STEP_SUMMARY"
 
+  linux-packages:
+    name: Build Linux .deb and .rpm packages
+    needs: release
+    if: github.event_name != 'workflow_dispatch' || inputs.publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+
+      - name: Install nFPM
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/nfpm
+          gh release download --repo goreleaser/nfpm --pattern 'nfpm_*_amd64.deb' -D /tmp/nfpm
+          sudo dpkg -i /tmp/nfpm/nfpm_*_amd64.deb
+          nfpm --version
+
+      - name: Build and upload .deb and .rpm packages
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          mkdir -p dist/amd64 dist/arm64 out tmp
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            -p "cookie-bridge-${TAG}-x86_64-unknown-linux-gnu.tar.gz" \
+            -p "cookie-bridge-${TAG}-aarch64-unknown-linux-gnu.tar.gz" \
+            -D tmp
+          tar -xzf "tmp/cookie-bridge-${TAG}-x86_64-unknown-linux-gnu.tar.gz" -C dist/amd64
+          tar -xzf "tmp/cookie-bridge-${TAG}-aarch64-unknown-linux-gnu.tar.gz" -C dist/arm64
+          chmod 755 dist/amd64/cookie-bridge dist/arm64/cookie-bridge
+
+          for pair in "amd64:dist/amd64/cookie-bridge" "arm64:dist/arm64/cookie-bridge"; do
+            ARCH="${pair%%:*}"
+            BIN_PATH="${pair#*:}"
+            export VERSION ARCH BIN_PATH
+            nfpm package --config packaging/nfpm.yaml --packager deb --target out/
+            nfpm package --config packaging/nfpm.yaml --packager rpm --target out/
+          done
+
+          (
+            cd out
+            for f in *.deb *.rpm; do
+              sha256sum "$f" > "${f}.sha256"
+            done
+          )
+
+          gh release upload "$TAG" out/*.deb out/*.rpm out/*.sha256 \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          echo "Uploaded Linux \`.deb\` and \`.rpm\` packages (amd64, arm64) and checksums to \`${TAG}\`." >> "$GITHUB_STEP_SUMMARY"
+
+  windows-zip:
+    name: Repackage Windows .zip archive
+    needs: release
+    if: github.event_name != 'workflow_dispatch' || inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - name: Build and upload Windows .zip for Winget and Scoop
+        run: |
+          set -euo pipefail
+          mkdir -p tmp win out
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
+            -p "cookie-bridge-${TAG}-x86_64-pc-windows-msvc.tar.gz" \
+            -D tmp
+          tar -xzf "tmp/cookie-bridge-${TAG}-x86_64-pc-windows-msvc.tar.gz" -C win
+          ZIP_NAME="cookie-bridge-${TAG}-x86_64-pc-windows-msvc.zip"
+          (cd win && zip -q "../out/${ZIP_NAME}" cookie-bridge.exe)
+          (cd out && sha256sum "${ZIP_NAME}" > "${ZIP_NAME}.sha256")
+          gh release upload "$TAG" "out/${ZIP_NAME}" "out/${ZIP_NAME}.sha256" \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          echo "Uploaded \`${ZIP_NAME}\` and checksum to \`${TAG}\`." >> "$GITHUB_STEP_SUMMARY"
+
+  publish-winget:
+    name: Submit Winget manifest update
+    needs: [release, windows-zip]
+    if: github.event_name != 'workflow_dispatch' || inputs.publish
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+    steps:
+      - name: Update Winget package manifest
+        if: env.WINGET_TOKEN != ''
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: HongKongKiwiAILab.CookieBridge
+          version: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          installers-regex: '\.zip$'
+          token: ${{ secrets.WINGET_TOKEN }}
+
+      - name: Skip when WINGET_TOKEN is unset
+        if: env.WINGET_TOKEN == ''
+        run: echo "WINGET_TOKEN is not configured; skipping Winget manifest submission."
+
   notify-homebrew:
     name: Notify Homebrew tap
     needs: release
@@ -194,7 +298,7 @@ jobs:
 
   update-release-notes:
     name: Add package install links to release notes
-    needs: [release, container, publish-crate]
+    needs: [release, container, publish-crate, linux-packages, windows-zip]
     if: github.event_name != 'workflow_dispatch' || inputs.publish
     runs-on: ubuntu-latest
     permissions:
@@ -219,7 +323,12 @@ jobs:
           ## Packages
 
           - **Homebrew (macOS/Linux):** \`brew install hongkongkiwi-ai-lab/cookie-bridge/cookie-bridge\`
+          - **Cargo Binstall (prebuilt):** \`cargo binstall cookie-bridge\`
           - **Cargo / crates.io:** \`cargo install cookie-bridge --locked\` (source archive: \`cookie-bridge-${VERSION}.crate\`)
+          - **Debian / Ubuntu (\`.deb\`):** download \`cookie-bridge_${VERSION}_amd64.deb\` or \`cookie-bridge_${VERSION}_arm64.deb\` from the assets above and run \`sudo apt install ./cookie-bridge_${VERSION}_*.deb\`
+          - **Fedora / RHEL / openSUSE (\`.rpm\`):** download \`cookie-bridge-${VERSION}-1.x86_64.rpm\` or \`cookie-bridge-${VERSION}-1.aarch64.rpm\` from the assets above and run \`sudo dnf install ./cookie-bridge-${VERSION}-1.*.rpm\`
+          - **Windows (Scoop / ZIP):** download \`cookie-bridge-${TAG}-x86_64-pc-windows-msvc.zip\` or install via \`packaging/scoop/cookie-bridge.json\`
+          - **Nix Flake:** \`nix run github:${GITHUB_REPOSITORY}/${TAG} -- --version\`
           - **Docker (amd64/arm64):** \`docker run --rm ${IMAGE}:${TAG} --version\`
           - **Apple Containers (macOS 26+):** \`container run --rm ${IMAGE}:${TAG} --version\`
           - **Agent skill:** \`npx skills add ${GITHUB_REPOSITORY} --skill cookie-bridge -g -a codex\`

@@ -1,0 +1,18 @@
+# Maintainer: Hong Kong Kiwi AI Lab <andy+github@savage.hk>
+pkgname=cookie-bridge-bin
+pkgver=0.7.0
+pkgrel=1
+pkgdesc='Sync browser cookies and login sessions across Chrome, Chromium, Firefox, Safari, Diting, and AI IDE embedded browsers over CDP (prebuilt binary)'
+arch=('x86_64' 'aarch64')
+url='https://github.com/hongkongkiwi-ai-lab/cookie-bridge'
+license=('MIT')
+provides=('cookie-bridge')
+conflicts=('cookie-bridge')
+source_x86_64=("cookie-bridge-v${pkgver}-x86_64-unknown-linux-gnu.tar.gz::${url}/releases/download/v${pkgver}/cookie-bridge-v${pkgver}-x86_64-unknown-linux-gnu.tar.gz")
+source_aarch64=("cookie-bridge-v${pkgver}-aarch64-unknown-linux-gnu.tar.gz::${url}/releases/download/v${pkgver}/cookie-bridge-v${pkgver}-aarch64-unknown-linux-gnu.tar.gz")
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+
+package() {
+  install -Dm755 "${srcdir}/cookie-bridge" "${pkgdir}/usr/bin/cookie-bridge"
+}
