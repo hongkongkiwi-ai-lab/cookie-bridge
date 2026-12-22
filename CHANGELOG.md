@@ -12,6 +12,12 @@ Keep a Changelog, and the project uses semantic versioning.
 - Native Linux `.deb` and `.rpm` (`amd64` / `arm64`) packaging via `packaging/nfpm.yaml` in the release workflow.
 - Windows `.zip` repackaging, Winget release automation (`vedantmgoyal9/winget-releaser`), and Scoop manifest (`packaging/scoop/cookie-bridge.json`).
 - Arch Linux AUR `cookie-bridge-bin` `PKGBUILD` (`packaging/aur/PKGBUILD`) and Nix flake (`flake.nix`).
+- Feature-gated `remote-sync` (SSH pipe transport, X25519 peer trust store, E2EE sync vault) and opt-in `pq-backup` (hybrid `ML-KEM-768` + `X25519` + `HKDF-SHA256` + `XChaCha20-Poly1305` zero-knowledge backups with Argon2id-wrapped keyfiles, OS keyring support, `rotate-key`, and `folder`/`git`/`gist`/`s3` backends).
+- Pre-configured variant release builds in `.github/workflows/release.yml`: `cookie-sync` (`--features full`) and `cookie-sync-local` (`--no-default-features`).
+
+### Security
+
+- Upgraded `x25519-dalek` to `3.0` (`curve25519-dalek` `5.1.0`) to resolve `RUSTSEC-2026-0620` (scalar multiplication arithmetic bug in the AVX-512 backend).
 
 ## [0.7.0] - 2026-12-20
 

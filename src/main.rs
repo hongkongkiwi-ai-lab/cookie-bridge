@@ -466,7 +466,9 @@ impl Cli {
             #[cfg(feature = "remote-sync")]
             Command::PipeExport(_) | Command::PipeImport(_) => false,
             #[cfg(feature = "pq-backup")]
-            Command::Backup(args) => !matches!(args.command, BackupCommand::Status { json: true, .. }),
+            Command::Backup(args) => {
+                !matches!(args.command, BackupCommand::Status { json: true, .. })
+            }
         }
     }
 }
@@ -580,9 +582,13 @@ async fn sync_command(args: SyncArgs, config_path: Option<&std::path::Path>) -> 
     #[cfg(feature = "pq-backup")]
     if status.is_ok()
         && !args.dry_run
-        && let Err(err) =
-            maybe_auto_backup(config_path, &settings, &backup_domains, backup_from.as_deref())
-                .await
+        && let Err(err) = maybe_auto_backup(
+            config_path,
+            &settings,
+            &backup_domains,
+            backup_from.as_deref(),
+        )
+        .await
     {
         tracing::warn!("auto_on_sync backup failed: {err:#}");
     }
@@ -1053,9 +1059,7 @@ async fn pipe_import_command(args: PipeImportArgs, config_path: Option<&Path>) -
     .await?;
     let ok = results.iter().all(|r| r.error.is_none());
     let imported_count = results.iter().map(|r| r.cookie_count).sum();
-    let message = results
-        .iter()
-        .find_map(|r| r.error.clone());
+    let message = results.iter().find_map(|r| r.error.clone());
     let mut stdout = tokio::io::stdout();
     write_frame(
         &mut stdout,
@@ -1120,7 +1124,9 @@ async fn vault_command(args: VaultArgs, config_path: Option<&Path>) -> Result<()
             let fp = key_fingerprint(&parse_public_key(&entry.public_key)?);
             println!("paired peer '{}' ({fp})", entry.name);
             if entry.allow_domains.is_empty() {
-                println!("  note: no --allow-domains set; incoming cookies from this peer will be rejected until you set them");
+                println!(
+                    "  note: no --allow-domains set; incoming cookies from this peer will be rejected until you set them"
+                );
             } else {
                 println!("  allow-domains: {}", entry.allow_domains.join(", "));
             }
@@ -1246,7 +1252,10 @@ async fn vault_command(args: VaultArgs, config_path: Option<&Path>) -> Result<()
             let (incoming, skipped_expired) =
                 load_incoming_for_local(&vault_cfg.vault_dir, &store)?;
             if skipped_expired > 0 {
-                println!("cleaned up {skipped_expired} expired snapshot{}", plural(skipped_expired));
+                println!(
+                    "cleaned up {skipped_expired} expired snapshot{}",
+                    plural(skipped_expired)
+                );
             }
             if incoming.is_empty() {
                 println!("no new snapshots addressed to this machine");
@@ -1408,9 +1417,22 @@ async fn backup_command(args: BackupArgs, config_path: Option<&std::path::Path>)
                 keyring_set(&kp.key_id, p)?;
                 println!("stored passphrase in OS keyring for key {}", kp.key_id);
             }
-            println!("generated hybrid ML-KEM-768 + X25519 backup key {}", kp.key_id);
-            println!("keyfile: {} (mode 0600, NEVER upload this file)", path.display());
-            println!("protected at rest: {}", if pass.is_some() { "Argon2id passphrase" } else { "file permissions only" });
+            println!(
+                "generated hybrid ML-KEM-768 + X25519 backup key {}",
+                kp.key_id
+            );
+            println!(
+                "keyfile: {} (mode 0600, NEVER upload this file)",
+                path.display()
+            );
+            println!(
+                "protected at rest: {}",
+                if pass.is_some() {
+                    "Argon2id passphrase"
+                } else {
+                    "file permissions only"
+                }
+            );
             Ok(())
         }
         BackupCommand::Init {
@@ -1427,7 +1449,9 @@ async fn backup_command(args: BackupArgs, config_path: Option<&std::path::Path>)
         } => {
             let backend = backend.to_ascii_lowercase();
             if !matches!(backend.as_str(), "folder" | "git" | "gist" | "s3") {
-                anyhow::bail!("unsupported backend `{backend}` (expected folder, git, gist, or s3)");
+                anyhow::bail!(
+                    "unsupported backend `{backend}` (expected folder, git, gist, or s3)"
+                );
             }
             let cfg = BackupConfig {
                 backend,
@@ -1516,7 +1540,10 @@ async fn backup_command(args: BackupArgs, config_path: Option<&std::path::Path>)
             let kp = BackupKeypair::from_keyfile(&kf, pass.as_deref().map(String::as_str))?;
             let blobs = list_envelopes(&cfg).await?;
             if blobs.is_empty() {
-                println!("no encrypted backup blobs found at {} ({})", cfg.backend, cfg.target);
+                println!(
+                    "no encrypted backup blobs found at {} ({})",
+                    cfg.backend, cfg.target
+                );
                 return Ok(());
             }
             let matching = blobs
@@ -1529,8 +1556,11 @@ async fn backup_command(args: BackupArgs, config_path: Option<&std::path::Path>)
             } else {
                 domains
             };
-            let (accepted, rejected) =
-                filter_incoming(opened.bundle.cookies.clone(), &allowed, &settings.blocked_domains);
+            let (accepted, rejected) = filter_incoming(
+                opened.bundle.cookies.clone(),
+                &allowed,
+                &settings.blocked_domains,
+            );
             println!(
                 "decrypted backup {} from '{}': {} accepted, {rejected} rejected",
                 matching.0.name,
@@ -1600,7 +1630,10 @@ async fn backup_command(args: BackupArgs, config_path: Option<&std::path::Path>)
             }
             println!("stored blobs: {}", blobs.len());
             for (meta, _) in blobs {
-                println!("  {} (key {}, {} bytes)", meta.name, meta.key_id, meta.size_bytes);
+                println!(
+                    "  {} (key {}, {} bytes)",
+                    meta.name, meta.key_id, meta.size_bytes
+                );
             }
             Ok(())
         }

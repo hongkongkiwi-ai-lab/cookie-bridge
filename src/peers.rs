@@ -82,8 +82,7 @@ impl PeerStore {
     /// Save atomically with restrictive permissions (`0600` on Unix).
     pub fn save(&self, path: &Path) -> Result<()> {
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("creating {}", parent.display()))?;
+            fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
         }
         let mut text = toml::to_string_pretty(self).context("serializing peer store")?;
         let tmp = path.with_extension("toml.tmp");
@@ -98,8 +97,11 @@ impl PeerStore {
     pub fn ensure_local(&mut self, name: &str) -> Result<&LocalIdentity> {
         if self.local.is_none() {
             let name = sanitize_peer_name(name)?;
-            let rng = rand::rngs::OsRng;
-            let secret = StaticSecret::random_from_rng(rng);
+            let mut rng = rand::rngs::OsRng;
+            let mut secret_raw = [0u8; 32];
+            rand::RngCore::fill_bytes(&mut rng, &mut secret_raw);
+            let secret = StaticSecret::from(secret_raw);
+            secret_raw.zeroize();
             let public = PublicKey::from(&secret);
             let secret_bytes = secret.to_bytes();
             let secret_key = STANDARD_NO_PAD.encode(secret_bytes);
@@ -277,7 +279,9 @@ mod tests {
         let path = dir.path().join("peers.toml");
         let mut store = PeerStore::default();
         store.ensure_local("home").unwrap();
-        let other = StaticSecret::random_from_rng(rand::rngs::OsRng);
+        let mut other_raw = [0u8; 32];
+        rand::RngCore::fill_bytes(&mut rand::rngs::OsRng, &mut other_raw);
+        let other = StaticSecret::from(other_raw);
         let other_pk = format_public_key(&PublicKey::from(&other));
         store
             .add_peer("office", &other_pk, &["GitHub.com".to_string()])

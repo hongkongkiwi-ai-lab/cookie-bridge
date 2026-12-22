@@ -78,6 +78,30 @@ cargo install --git https://github.com/hongkongkiwi-ai-lab/cookie-bridge --tag v
 
 # From a local checkout
 cargo install --path . --locked
+
+# Strictly local-only build (no remote sync, vault, peers, or backup crypto)
+cargo install --path . --no-default-features --locked
+
+# Full build including optional post-quantum encrypted backups
+cargo install --path . --features full --locked
+```
+
+#### Build Profiles & Optional Features
+
+| Profile / Variant | Cargo flags | Included capabilities |
+| --- | --- | --- |
+| `default` | *(none)* | Local sync + `remote-sync` (SSH pipe transport, X25519 peer trust store, E2EE sync vault) |
+| `full` / `cookie-sync` | `--features full` | Everything in `default` plus `pq-backup` (hybrid **ML-KEM-768 + X25519 + HKDF-SHA256 + XChaCha20-Poly1305** backups with Argon2id keyfiles and `folder`/`git`/`gist`/`s3` backends) |
+| local / `cookie-sync-local` | `--no-default-features` | Strictly local-only (nothing leaves the machine; remote/crypto deps not compiled) |
+
+```sh
+# SSH pipe sync (default / remote-sync)
+cookie-bridge sync --from macbook --to ssh://devbox.local --domain example.com
+
+# Zero-knowledge post-quantum backup (--features full / pq-backup)
+cookie-bridge backup keygen --passphrase
+cookie-bridge backup init --backend folder --target ~/Dropbox/cookie-backup
+cookie-bridge backup push --domain example.com
 ```
 
 ### Linux Packages (`.deb`, `.rpm` & Arch AUR)

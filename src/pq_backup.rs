@@ -125,16 +125,19 @@ fn default_keep_snapshots() -> usize {
 impl BackupConfig {
     /// Load backup config from disk.
     pub fn load(path: &Path) -> Result<Self> {
-        let text = fs::read_to_string(path)
-            .with_context(|| format!("reading {} (run `cookie-bridge backup init` first)", path.display()))?;
+        let text = fs::read_to_string(path).with_context(|| {
+            format!(
+                "reading {} (run `cookie-bridge backup init` first)",
+                path.display()
+            )
+        })?;
         toml::from_str(&text).with_context(|| format!("parsing {}", path.display()))
     }
 
     /// Persist backup config to disk.
     pub fn save(&self, path: &Path) -> Result<()> {
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("creating {}", parent.display()))?;
+            fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
         }
         let text = toml::to_string_pretty(self).context("serializing backup config")?;
         write_secret_file(path, text.as_bytes())
@@ -151,9 +154,7 @@ impl BackupConfig {
                 return PathBuf::from(trimmed);
             }
         }
-        self.key_file
-            .clone()
-            .unwrap_or_else(default_key_file_path)
+        self.key_file.clone().unwrap_or_else(default_key_file_path)
     }
 }
 
@@ -216,7 +217,9 @@ impl BackupKeypair {
     /// Generate a fresh hybrid `ML-KEM-768` + `X25519` keypair.
     pub fn generate() -> Self {
         let mut rng = rand::rngs::OsRng;
-        let x25519_secret = X25519StaticSecret::random_from_rng(rng);
+        let mut x25519_raw = Zeroizing::new([0u8; 32]);
+        rand::RngCore::fill_bytes(&mut rng, &mut *x25519_raw);
+        let x25519_secret = X25519StaticSecret::from(*x25519_raw);
         let x25519_public = X25519PublicKey::from(&x25519_secret);
         let (decaps_key, encaps_key) = MlKem768::generate(&mut rng);
         let key_id = compute_key_id(encaps_key.as_bytes().as_slice(), x25519_public.as_bytes());
@@ -340,7 +343,10 @@ impl BackupKeypair {
             let pt = cipher
                 .decrypt(
                     XNonce::from_slice(&nonce_raw),
-                    Payload { msg: &ct, aad: &aad },
+                    Payload {
+                        msg: &ct,
+                        aad: &aad,
+                    },
                 )
                 .map_err(|_| anyhow::anyhow!("wrong passphrase or corrupted backup keyfile"))?;
             Zeroizing::new(pt)
@@ -349,7 +355,11 @@ impl BackupKeypair {
                 .secret_material
                 .as_deref()
                 .context("missing secret_material in unencrypted keyfile")?;
-            Zeroizing::new(STANDARD_NO_PAD.decode(b64).context("decoding secret_material")?)
+            Zeroizing::new(
+                STANDARD_NO_PAD
+                    .decode(b64)
+                    .context("decoding secret_material")?,
+            )
         };
 
         let material: SecretKeyMaterial =
@@ -374,15 +384,17 @@ impl BackupKeypair {
                 .decode(&material.mlkem_secret)
                 .context("decoding mlkem_secret")?,
         );
-        let dk_encoded = Encoded::<DecapsulationKey<MlKem768Params>>::try_from(decaps_raw.as_slice())
-            .map_err(|_| anyhow::anyhow!("invalid ML-KEM-768 decapsulation key length"))?;
+        let dk_encoded =
+            Encoded::<DecapsulationKey<MlKem768Params>>::try_from(decaps_raw.as_slice())
+                .map_err(|_| anyhow::anyhow!("invalid ML-KEM-768 decapsulation key length"))?;
         let mlkem_decaps = DecapsulationKey::<MlKem768Params>::from_bytes(&dk_encoded);
 
         let encaps_raw = STANDARD_NO_PAD
             .decode(&file.mlkem_public)
             .context("decoding mlkem_public")?;
-        let ek_encoded = Encoded::<EncapsulationKey<MlKem768Params>>::try_from(encaps_raw.as_slice())
-            .map_err(|_| anyhow::anyhow!("invalid ML-KEM-768 encapsulation key length"))?;
+        let ek_encoded =
+            Encoded::<EncapsulationKey<MlKem768Params>>::try_from(encaps_raw.as_slice())
+                .map_err(|_| anyhow::anyhow!("invalid ML-KEM-768 encapsulation key length"))?;
         let mlkem_encaps = EncapsulationKey::<MlKem768Params>::from_bytes(&ek_encoded);
 
         let computed_id =
@@ -408,8 +420,7 @@ impl BackupKeypair {
         let keyfile = self.to_keyfile(passphrase)?;
         let text = toml::to_string_pretty(&keyfile).context("serializing backup keyfile")?;
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("creating {}", parent.display()))?;
+            fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
         }
         let tmp = path.with_extension("key.tmp");
         write_secret_file(&tmp, text.as_bytes())?;
@@ -487,7 +498,9 @@ pub fn seal_backup(
     );
 
     let mut rng = rand::rngs::OsRng;
-    let eph_secret = X25519StaticSecret::random_from_rng(rng);
+    let mut eph_raw = Zeroizing::new([0u8; 32]);
+    rand::RngCore::fill_bytes(&mut rng, &mut *eph_raw);
+    let eph_secret = X25519StaticSecret::from(*eph_raw);
     let eph_public = X25519PublicKey::from(&eph_secret);
     let x25519_ss = eph_secret.diffie_hellman(&recipient_x_pk);
 
@@ -617,9 +630,14 @@ pub fn open_backup(envelope: &BackupEnvelope, keypair: &BackupKeypair) -> Result
         cipher
             .decrypt(
                 XNonce::from_slice(&nonce_raw),
-                Payload { msg: &ct, aad: &aad },
+                Payload {
+                    msg: &ct,
+                    aad: &aad,
+                },
             )
-            .map_err(|_| anyhow::anyhow!("backup decryption failed (wrong key or tampered data)"))?,
+            .map_err(|_| {
+                anyhow::anyhow!("backup decryption failed (wrong key or tampered data)")
+            })?,
     );
 
     serde_json::from_slice(&pt).context("parsing decrypted backup payload")
@@ -807,7 +825,9 @@ fn derive_hybrid_cek(
     ikm.extend_from_slice(mlkem_ss);
     ikm.extend_from_slice(x25519_ss);
 
-    let mut info = Vec::with_capacity(BACKUP_PURPOSE.len() + key_id.len() + eph_x25519_pk.len() + mlkem_ct.len());
+    let mut info = Vec::with_capacity(
+        BACKUP_PURPOSE.len() + key_id.len() + eph_x25519_pk.len() + mlkem_ct.len(),
+    );
     info.extend_from_slice(BACKUP_PURPOSE.as_bytes());
     info.extend_from_slice(key_id.as_bytes());
     info.extend_from_slice(eph_x25519_pk);
@@ -828,8 +848,8 @@ fn derive_passphrase_key(
     t_cost: u32,
     p_cost: u32,
 ) -> Result<Zeroizing<[u8; 32]>> {
-    let params =
-        Params::new(m_kib, t_cost, p_cost, Some(32)).map_err(|e| anyhow::anyhow!("invalid Argon2id params: {e}"))?;
+    let params = Params::new(m_kib, t_cost, p_cost, Some(32))
+        .map_err(|e| anyhow::anyhow!("invalid Argon2id params: {e}"))?;
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
     let mut out = Zeroizing::new([0u8; 32]);
     argon2
@@ -930,8 +950,8 @@ mod tests {
         assert!(BackupKeypair::load_from_path(&path, None).is_err());
         assert!(BackupKeypair::load_from_path(&path, Some("wrong")).is_err());
 
-        let loaded = BackupKeypair::load_from_path(&path, Some("correct horse battery staple"))
-            .unwrap();
+        let loaded =
+            BackupKeypair::load_from_path(&path, Some("correct horse battery staple")).unwrap();
         assert_eq!(loaded.key_id, kp.key_id);
 
         let env = seal_backup(&kp.public_key(), &sample_bundle(), "home", "b").unwrap();

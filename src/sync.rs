@@ -696,8 +696,14 @@ async fn run_ssh(
 
     if to_ssh {
         let ep = SshEndpoint::parse(request.to.as_deref().unwrap_or_default())?;
-        let ack = push_bundle(&ep, &domains, &bundle, request.write_profile, request.dry_run)
-            .await?;
+        let ack = push_bundle(
+            &ep,
+            &domains,
+            &bundle,
+            request.write_profile,
+            request.dry_run,
+        )
+        .await?;
         if !ack.ok {
             bail!(
                 "remote import on {} failed: {}",
@@ -719,7 +725,8 @@ async fn run_ssh(
                     landing_url: landing_url(domain, request.url.as_deref())
                         .unwrap_or_else(|_| format!("https://{domain}/")),
                 };
-                let mut res = base_result(&source_label, &target_label, &req, &list, request.dry_run);
+                let mut res =
+                    base_result(&source_label, &target_label, &req, &list, request.dry_run);
                 res.verified = true;
                 res
             })

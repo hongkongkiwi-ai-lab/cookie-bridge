@@ -367,7 +367,11 @@ fn resolve_s3_params(config: &BackupConfig) -> Result<S3Params> {
     let (parsed_bucket, parsed_prefix) = if let Some(rest) = config.target.strip_prefix("s3://") {
         let mut parts = rest.splitn(2, '/');
         let b = parts.next().unwrap_or_default().to_string();
-        let p = parts.next().unwrap_or_default().trim_matches('/').to_string();
+        let p = parts
+            .next()
+            .unwrap_or_default()
+            .trim_matches('/')
+            .to_string();
         (Some(b), Some(p))
     } else {
         (None, None)
@@ -422,8 +426,16 @@ async fn s3_push(config: &BackupConfig, filename: &str, body: &[u8]) -> Result<S
     let p = resolve_s3_params(config)?;
     let key = s3_object_key(&p.prefix, filename);
     let url_str = format!("{}/{}/{}", p.endpoint, p.bucket, key);
-    let (amz_date, auth_header, payload_hash) =
-        sigv4_sign("PUT", &url_str, "", body, &p.region, "s3", &p.access_key, &p.secret_key)?;
+    let (amz_date, auth_header, payload_hash) = sigv4_sign(
+        "PUT",
+        &url_str,
+        "",
+        body,
+        &p.region,
+        "s3",
+        &p.access_key,
+        &p.secret_key,
+    )?;
 
     let client = reqwest::Client::new();
     let resp = client
@@ -452,8 +464,16 @@ async fn s3_list(config: &BackupConfig) -> Result<Vec<(StoredBlob, BackupEnvelop
     };
     let base_url = format!("{}/{}", p.endpoint, p.bucket);
     let full_url = format!("{base_url}?{query}");
-    let (amz_date, auth_header, payload_hash) =
-        sigv4_sign("GET", &base_url, &query, b"", &p.region, "s3", &p.access_key, &p.secret_key)?;
+    let (amz_date, auth_header, payload_hash) = sigv4_sign(
+        "GET",
+        &base_url,
+        &query,
+        b"",
+        &p.region,
+        "s3",
+        &p.access_key,
+        &p.secret_key,
+    )?;
 
     let client = reqwest::Client::new();
     let resp = client
@@ -479,8 +499,16 @@ async fn s3_list(config: &BackupConfig) -> Result<Vec<(StoredBlob, BackupEnvelop
             continue;
         }
         let obj_url = format!("{}/{}/{}", p.endpoint, p.bucket, key);
-        let (date, auth, hash) =
-            sigv4_sign("GET", &obj_url, "", b"", &p.region, "s3", &p.access_key, &p.secret_key)?;
+        let (date, auth, hash) = sigv4_sign(
+            "GET",
+            &obj_url,
+            "",
+            b"",
+            &p.region,
+            "s3",
+            &p.access_key,
+            &p.secret_key,
+        )?;
         let obj_resp = client
             .get(&obj_url)
             .header("x-amz-date", date)
@@ -573,7 +601,10 @@ fn sigv4_sign(
         hex_sha256(canonical_request.as_bytes())
     );
 
-    let k_date = hmac_sha256(format!("AWS4{secret_key}").as_bytes(), date_stamp.as_bytes());
+    let k_date = hmac_sha256(
+        format!("AWS4{secret_key}").as_bytes(),
+        date_stamp.as_bytes(),
+    );
     let k_region = hmac_sha256(&k_date, region.as_bytes());
     let k_service = hmac_sha256(&k_region, service.as_bytes());
     let k_signing = hmac_sha256(&k_service, b"aws4_request");

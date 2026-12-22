@@ -70,8 +70,7 @@ impl VaultConfig {
 
     pub fn save(&self, path: &Path) -> Result<()> {
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .with_context(|| format!("creating {}", parent.display()))?;
+            fs::create_dir_all(parent).with_context(|| format!("creating {}", parent.display()))?;
         }
         let text = toml::to_string_pretty(self).context("serializing vault config")?;
         write_secret_file(path, text.as_bytes())
@@ -145,10 +144,16 @@ pub fn seal_bundle(
     let sender_pk = parse_public_key(sender_public_key)?;
 
     let mut rng = rand::rngs::OsRng;
-    let ephemeral_secret = StaticSecret::random_from_rng(rng);
+    let mut eph_raw = zeroize::Zeroizing::new([0u8; 32]);
+    rand::RngCore::fill_bytes(&mut rng, &mut *eph_raw);
+    let ephemeral_secret = StaticSecret::from(*eph_raw);
     let ephemeral_pk = PublicKey::from(&ephemeral_secret);
     let shared = ephemeral_secret.diffie_hellman(recipient_pk);
-    let mut key = derive_key(shared.as_bytes(), ephemeral_pk.as_bytes(), sender_pk.as_bytes());
+    let mut key = derive_key(
+        shared.as_bytes(),
+        ephemeral_pk.as_bytes(),
+        sender_pk.as_bytes(),
+    );
 
     let mut nonce_bytes = [0u8; 24];
     rng.fill_bytes(&mut nonce_bytes);
@@ -217,7 +222,11 @@ pub fn open_envelope(
         .context("decoding snapshot ciphertext")?;
 
     let shared = recipient_secret.diffie_hellman(&ephemeral_pk);
-    let mut key = derive_key(shared.as_bytes(), ephemeral_pk.as_bytes(), sender_pk.as_bytes());
+    let mut key = derive_key(
+        shared.as_bytes(),
+        ephemeral_pk.as_bytes(),
+        sender_pk.as_bytes(),
+    );
     let cipher = XChaCha20Poly1305::new((&key).into());
     key.zeroize();
 
@@ -310,13 +319,13 @@ pub fn parse_ttl(input: &str) -> Result<u64> {
     } else {
         (s.as_str(), 1u64)
     };
-    let value: u64 = num.parse().with_context(|| format!("invalid TTL {input:?}"))?;
+    let value: u64 = num
+        .parse()
+        .with_context(|| format!("invalid TTL {input:?}"))?;
     if value == 0 {
         bail!("TTL must be greater than zero");
     }
-    value
-        .checked_mul(mult)
-        .context("TTL duration overflowed")
+    value.checked_mul(mult).context("TTL duration overflowed")
 }
 
 /// A decrypted incoming snapshot ready to merge and import.

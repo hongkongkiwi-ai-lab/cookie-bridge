@@ -116,7 +116,7 @@ toml = "1.2"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 url = "2"
-x25519-dalek = { version = "2", features = ["static_secrets", "zeroize"], optional = true }
+x25519-dalek = { version = "3", features = ["static_secrets", "zeroize"], optional = true }
 zeroize = { version = "1", features = ["derive"], optional = true }
 
 [dev-dependencies]
