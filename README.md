@@ -10,7 +10,7 @@
 
 [![CI](https://github.com/hongkongkiwi-ai-lab/cookie-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/hongkongkiwi-ai-lab/cookie-bridge/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/hongkongkiwi-ai-lab/cookie-bridge?style=flat-square&color=0e9488)](https://github.com/hongkongkiwi-ai-lab/cookie-bridge/releases/latest)
-[![Homebrew](https://img.shields.io/badge/homebrew-tap-fbb040?style=flat-square&logo=homebrew&logoColor=white)](https://github.com/hongkongkiwi-ai-lab/homebrew-cookie-bridge)
+[![Homebrew](https://img.shields.io/badge/homebrew-tap-fbb040?style=flat-square&logo=homebrew&logoColor=white)](https://github.com/hongkongkiwi-ai-lab/homebrew-tap)
 [![GHCR](https://img.shields.io/badge/ghcr.io-container-2496ed?style=flat-square&logo=docker&logoColor=white)](https://github.com/hongkongkiwi-ai-lab/cookie-bridge/pkgs/container/cookie-bridge)
 [![MCP](https://img.shields.io/badge/MCP-stdio%20server-0e9488?style=flat-square)](https://modelcontextprotocol.io)
 [![Agent Skill](https://img.shields.io/badge/agent%20skill-npx%20skills-6366f1?style=flat-square)](#install-the-skill-for-t3-code-with-codex)
@@ -51,7 +51,7 @@ Conventional cookie extractors read OS secret stores directly — triggering **m
 ### Homebrew (macOS & Linux)
 
 ```sh
-brew install hongkongkiwi-ai-lab/cookie-bridge/cookie-bridge
+brew install hongkongkiwi-ai-lab/tap/cookie-bridge
 ```
 
 ### Agent Skill (Codex, T3 Code, Claude Code & Compatible Agents)
