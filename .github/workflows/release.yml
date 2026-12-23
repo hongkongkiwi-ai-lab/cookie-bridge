@@ -289,7 +289,7 @@ jobs:
           curl -fsSL -X POST \
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer ${HOMEBREW_TAP_TOKEN}" \
-            "https://api.github.com/repos/hongkongkiwi-ai-lab/homebrew-cookie-bridge/dispatches" \
+            "https://api.github.com/repos/hongkongkiwi-ai-lab/homebrew-tap/dispatches" \
             -d "{\"event_type\":\"release-published\",\"client_payload\":{\"tag\":\"${TAG}\"}}"
 
       - name: Skip when HOMEBREW_TAP_TOKEN is unset
@@ -415,7 +415,7 @@ jobs:
           ## Packages
 
           - **Prebuilt feature variants:** \`cookie-sync-${TAG}-<target>.tar.gz|.zip\` (full: local + remote sync + PQ backups) and \`cookie-sync-local-${TAG}-<target>.tar.gz|.zip\` (strictly local-only; nothing leaves machine)
-          - **Homebrew (macOS/Linux):** \`brew install hongkongkiwi-ai-lab/cookie-bridge/cookie-bridge\`
+          - **Homebrew (macOS/Linux):** \`brew install hongkongkiwi-ai-lab/tap/cookie-bridge\`
           - **Cargo Binstall (prebuilt):** \`cargo binstall cookie-bridge\`
           - **Cargo / crates.io:** \`cargo install cookie-bridge --locked\` (source archive: \`cookie-bridge-${VERSION}.crate\`)
           - **Debian / Ubuntu (\`.deb\`):** download \`cookie-bridge_${VERSION}_amd64.deb\` or \`cookie-bridge_${VERSION}_arm64.deb\` from the assets above and run \`sudo apt install ./cookie-bridge_${VERSION}_*.deb\`
