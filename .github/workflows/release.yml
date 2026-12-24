@@ -284,6 +284,8 @@ jobs:
       HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
     steps:
       - name: Trigger Homebrew tap auto-update
+        # The token may be scoped to an older tap; the unified tap also syncs every formula daily.
+        continue-on-error: true
         if: env.HOMEBREW_TAP_TOKEN != ''
         run: |
           curl -fsSL -X POST \
