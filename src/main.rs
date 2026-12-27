@@ -6,10 +6,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
-use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
+use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use cookie_bridge::config::{Config, Overrides};
 use cookie_bridge::diting::DitingClient;
-use cookie_bridge::{banner, browser, cdp, embedded, firefox, mcp, profile, safari, sync};
+use cookie_bridge::{banner, browser, cdp, embedded, firefox, mcp, profile, proxy, safari, sync};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -25,6 +25,12 @@ struct Cli {
     /// Suppress the interactive terminal ASCII banner
     #[arg(long, global = true)]
     no_banner: bool,
+    /// Outbound proxy URL (http, https, socks5, socks5h, socks4, socks4a); overrides proxy env vars
+    #[arg(long, global = true, value_name = "URL")]
+    proxy: Option<String>,
+    /// Comma-separated hostnames/CIDRs that bypass the proxy; overrides `NO_PROXY`/`no_proxy`
+    #[arg(long, global = true, value_name = "LIST")]
+    no_proxy: Option<String>,
     #[command(subcommand)]
     command: Command,
 }
@@ -33,7 +39,7 @@ struct Cli {
 enum Command {
     /// Sync one or more domains to Diting or another browser profile
     Sync(SyncArgs),
-    /// Run the MCP stdio server
+    /// Run the MCP server (stdio or Streamable HTTP)
     Mcp(McpArgs),
     /// Show detected browsers, Diting health, and the effective blocklist
     Doctor(DoctorArgs),
@@ -371,8 +377,31 @@ struct SyncArgs {
     runtime: RuntimeArgs,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+enum McpTransport {
+    /// Standard input/output JSON-RPC transport (default)
+    Stdio,
+    /// Streamable HTTP transport exposing `/mcp` and `/health`
+    Http,
+}
+
 #[derive(Debug, Args)]
 struct McpArgs {
+    /// MCP transport mode (`stdio` or `http`)
+    #[arg(long, value_enum, default_value_t = McpTransport::Stdio)]
+    transport: McpTransport,
+    /// Shorthand for `--transport http`
+    #[arg(long)]
+    http: bool,
+    /// Bind host for Streamable HTTP mode
+    #[arg(long, default_value = "127.0.0.1")]
+    host: String,
+    /// Bind port for Streamable HTTP mode
+    #[arg(long, default_value_t = 8080)]
+    port: u16,
+    /// Optional Bearer / X-API-Key required on `/mcp` in Streamable HTTP mode
+    #[arg(long, env = "MCP_API_KEY")]
+    api_key: Option<String>,
     /// Allow an exact hostname (repeatable, requires --from and --to)
     #[arg(long, requires_all = ["from", "to"])]
     domain: Vec<String>,
@@ -515,6 +544,7 @@ fn init_tracing() {
 }
 
 async fn run(cli: Cli) -> Result<()> {
+    proxy::set_cli_overrides(cli.proxy.clone(), cli.no_proxy.clone());
     banner::print_if_enabled(cli.should_show_banner());
     match cli.command {
         Command::Sync(args) => sync_command(args, cli.config.as_deref()).await,
@@ -687,9 +717,23 @@ async fn mcp_command(args: McpArgs, config_path: Option<&std::path::Path>) -> Re
     if !args.domain.is_empty() {
         server = server.with_allowlists(args.domain, args.from, args.to)?;
     }
-    server
-        .serve_stdio(args.dry_run, args.runtime.profile, args.runtime.chromium)
-        .await
+    let use_http = args.http || args.transport == McpTransport::Http;
+    if use_http {
+        server
+            .serve_http(
+                &args.host,
+                args.port,
+                args.api_key,
+                args.dry_run,
+                args.runtime.profile,
+                args.runtime.chromium,
+            )
+            .await
+    } else {
+        server
+            .serve_stdio(args.dry_run, args.runtime.profile, args.runtime.chromium)
+            .await
+    }
 }
 
 async fn doctor_command(args: DoctorArgs, config_path: Option<&std::path::Path>) -> Result<()> {

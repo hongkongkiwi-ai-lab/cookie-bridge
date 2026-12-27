@@ -405,8 +405,47 @@ args = ["mcp", "--domain", "example.com", "--from", "firefox", "--to", "diting"]
 }
 ```
 
+#### Streamable HTTP MCP Mode (`/mcp` + `/health`)
+
+Run the MCP server over Streamable HTTP instead of stdio when connecting remote or HTTP-capable MCP clients:
+
+```sh
+# Localhost-only Streamable HTTP server (default: 127.0.0.1:8080)
+cookie-bridge mcp --http --domain example.com --from firefox --to diting
+
+# Custom bind address and Bearer / X-API-Key authentication
+MCP_API_KEY=replace-with-strong-token \
+  cookie-bridge mcp --transport http --host 127.0.0.1 --port 8080 \
+  --domain example.com --from firefox --to diting
+```
+
+- **Endpoints**: `POST/GET/DELETE /mcp` (MCP Streamable HTTP) and `GET /health` (unauthenticated JSON health check).
+- **Authentication**: pass `--api-key <TOKEN>` or set `MCP_API_KEY`. When set, `/mcp` requires `Authorization: Bearer <TOKEN>` or `X-API-Key: <TOKEN>` (checked in constant time); `/health` remains public for liveness probes.
+- **Hosting notes**: `cookie-bridge` connects to local browser profiles and loopback CDP endpoints (`127.0.0.1`), so run CLI, stdio MCP, or Streamable HTTP MCP directly on the host that owns the browser profiles. Docker and Apple Container images (`Containerfile`, `docker/apple-container.sh`) are intended for mounted Firefox SQLite profiles or isolated headless/remote workflows rather than host Chromium keychain decryption.
+
 > [!CAUTION]
 > **Unscoped Mode (`cookie-bridge mcp` with no allowlist flags)** enables client-selected domains, profile paths, `list_cookie_domains`, and live CDP endpoints (`list_targets` + `cdp` transfers). Use unscoped mode only with a trusted local MCP client when you explicitly need dynamic domain or live-tab selection.
+
+### Outbound Proxy Support
+
+All CLI, stdio MCP, and Streamable HTTP MCP commands support outbound HTTP, HTTPS, and SOCKS (`socks5://`, `socks5h://`, `socks4://`, `socks4a://`) proxies for remote HTTP calls (such as encrypted GitHub Gist / S3 backup backends). Local loopback browser CDP and Diting endpoints (`127.0.0.1` / `localhost`) always connect directly so local browser debugging is never broken by an outbound proxy.
+
+| Source | Precedence | Variables / Flags |
+| --- | --- | --- |
+| CLI flags | 1 (highest) | `--proxy <URL>`, `--no-proxy <LIST>` |
+| Unified MCP env var | 2 | `MCP_PROXY` |
+| Standard proxy env vars | 3 | `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `SOCKS_PROXY`, `NO_PROXY` (uppercase or lowercase) |
+| MITM / self-signed TLS | Optional | `MCP_PROXY_INSECURE=1` (or `true`/`yes`) |
+
+```sh
+# Explicit CLI proxy (overrides proxy env vars)
+cookie-bridge --proxy socks5h://127.0.0.1:1080 --no-proxy localhost,127.0.0.1 backup push
+
+# Environment-configured proxy
+HTTPS_PROXY=http://proxy.internal:8080 cookie-bridge backup push
+```
+
+- **Override warning**: if both `--proxy` and any proxy environment variable are set (or both `--no-proxy` and `NO_PROXY`/`no_proxy`), `cookie-bridge` prints a warning to `stderr` (never `stdout`, keeping MCP stdio JSON-RPC framing clean) with any `user:pass@` credentials redacted as `***@`.
 
 ### MCP Tools Reference
 

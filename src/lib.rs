@@ -21,6 +21,7 @@ pub mod pq_backup;
 #[cfg(feature = "pq-backup")]
 pub mod pq_backup_store;
 pub mod profile;
+pub mod proxy;
 #[cfg(feature = "remote-sync")]
 pub mod remote_proto;
 pub mod safari;
