@@ -4,9 +4,9 @@
   <img src="assets/banner.svg" alt="cookie-bridge — Sync browser cookies and login sessions across Chrome, Firefox, Safari, Diting, and AI coding IDEs over loopback CDP" width="100%">
 </p>
 
-# cookie-bridge
+# Cookie Bridge
 
-**Sync browser cookies and authenticated login sessions across Chrome, Firefox, Safari, Diting, and AI coding IDEs — in one static Rust binary, with zero Keychain prompts.**
+**Move a test login between browser profiles you control. Preview the selected domain before copying a session into another browser or an IDE preview.**
 
 [![CI](https://github.com/hongkongkiwi-ai-lab/cookie-bridge/actions/workflows/ci.yml/badge.svg)](https://github.com/hongkongkiwi-ai-lab/cookie-bridge/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/hongkongkiwi-ai-lab/cookie-bridge?style=flat-square&color=0e9488)](https://github.com/hongkongkiwi-ai-lab/cookie-bridge/releases/latest)
@@ -17,11 +17,18 @@
 [![Rust](https://img.shields.io/badge/rust-1.89%2B-0e9488?style=flat-square&logo=rust&logoColor=white)](Cargo.toml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-0e9488?style=flat-square)](LICENSE)
 
-[Why Cookie Bridge?](#why-cookie-bridge) · [Install](#install) · [Quick Start](#quick-start) · [Browsers & AI IDEs](#supported-browsers--ai-coding-ides) · [AI IDE Workflow](#built-in-app-browsers) · [MCP Server](#mcp) · [Agent Skill](#install-the-skill-for-t3-code-with-codex) · [CLI Reference](#cli-reference) · [How It Works](#how-it-works) · [Security](#security--privacy-model) · [FAQ](#faq)
+[Install](#installation) · [Preview a transfer](#2-preview-a-transfer-safely---dry-run) · [Supported browsers](#supported-browsers--ai-coding-ides) · [MCP](#mcp) · [Agent skill](#install-the-skill) · [Security](#security--privacy-model)
 
 </div>
 
----
+> [!IMPORTANT]
+> **Treat cookies as bearer credentials.** Each transfer is a one-time point-in-time snapshot — Cookie Bridge does not continuously sync profiles in the background or bypass server-side session binding, IP checks, or token expiration. Use disposable test accounts and domains you control, skip email, banking, admin, and password-manager accounts, and keep Diting session IDs and local profile metadata private.
+
+| Before you start | What to check |
+| --- | --- |
+| Choose profiles | Confirm the source and destination belong to your test environment. |
+| Limit the transfer | Select the exact site you need and inspect the dry run. |
+| Verify the result | Open the destination site and check which test account is active. |
 
 ## Why Cookie Bridge?
 
@@ -38,9 +45,6 @@ Conventional cookie extractors read OS secret stores directly — triggering **m
 - **CLI + Scoped MCP Server + Agent Skill** — Ships as a single `#![forbid(unsafe_code)]` Rust binary that runs interactively in your terminal, as a least-privilege **Model Context Protocol (MCP)** stdio server with explicit domain/browser allowlists, or as an on-demand **Agent Skill** (`npx skills`).
 - **Opaque Credential Handling** — Never prints cookie values to stdout, JSON output, logs, or MCP tool responses — only cookie counts and cookie names. Hard-blocks `1password.com`, `1passwordusercontent.com`, and `agilebits.com` unconditionally.
 - **Lock-Safe Writes & Timestamped Backups** — Refuses to corrupt open browser profiles (`SingletonLock`, `.parentlock`, SQLite locks), creates timestamped `.bak-<timestamp>` backups before profile writes, and verifies persisted cookies.
-
-> [!IMPORTANT]
-> **Treat cookies as bearer credentials.** Each transfer is a one-time point-in-time snapshot — Cookie Bridge does not continuously sync profiles in the background or bypass server-side session binding, IP checks, or token expiration. Use disposable test accounts and domains you control, skip email, banking, admin, and password-manager accounts, and keep Diting session IDs and local profile metadata private.
 
 ---
 
