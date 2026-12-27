@@ -21,6 +21,14 @@ use crate::remote_proto::now_unix_secs;
 
 type HmacSha256 = Hmac<Sha256>;
 
+fn http_client() -> Result<reqwest::Client> {
+    let builder = crate::proxy::apply_proxy(reqwest::Client::builder())
+        .map_err(|e| anyhow::anyhow!("invalid proxy configuration: {e}"))?;
+    builder
+        .build()
+        .context("building HTTP client for backup backend")
+}
+
 /// Opaque metadata returned when listing stored backup blobs.
 #[derive(Debug, Clone)]
 pub struct StoredBlob {
@@ -226,7 +234,7 @@ async fn gist_push(config: &BackupConfig, filename: &str, body: &[u8]) -> Result
         .filter(|v| !v.trim().is_empty())
         .context("GITHUB_TOKEN env var is required for the `gist` backup backend")?;
     let content = std::str::from_utf8(body).context("envelope JSON is not valid UTF-8")?;
-    let client = reqwest::Client::new();
+    let client = http_client()?;
 
     let mut files = serde_json::Map::new();
     files.insert(
@@ -299,7 +307,7 @@ async fn gist_list(config: &BackupConfig) -> Result<Vec<(StoredBlob, BackupEnvel
         })
         .context("gist_id is required in backup.toml to list/pull from GitHub Gist")?;
 
-    let client = reqwest::Client::new();
+    let client = http_client()?;
     let resp = client
         .get(format!("https://api.github.com/gists/{gist_id}"))
         .bearer_auth(&token)
@@ -437,7 +445,7 @@ async fn s3_push(config: &BackupConfig, filename: &str, body: &[u8]) -> Result<S
         &p.secret_key,
     )?;
 
-    let client = reqwest::Client::new();
+    let client = http_client()?;
     let resp = client
         .put(&url_str)
         .header("x-amz-date", amz_date)
@@ -475,7 +483,7 @@ async fn s3_list(config: &BackupConfig) -> Result<Vec<(StoredBlob, BackupEnvelop
         &p.secret_key,
     )?;
 
-    let client = reqwest::Client::new();
+    let client = http_client()?;
     let resp = client
         .get(&full_url)
         .header("x-amz-date", amz_date)

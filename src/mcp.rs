@@ -1,15 +1,26 @@
-//! MCP stdio server exposing the sync engine to agent clients.
+//! MCP stdio and Streamable HTTP server exposing the sync engine to agent clients.
 
-use anyhow::{Result, ensure};
+use anyhow::{Context, Result, ensure};
+use axum::extract::{Request, State};
+use axum::http::StatusCode;
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use axum::{Json, Router};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
 use rmcp::transport::stdio;
+use rmcp::transport::streamable_http_server::{
+    StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
+};
 use rmcp::{ErrorData, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::json;
 use std::collections::BTreeSet;
+use std::net::SocketAddr;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use crate::browser::{self, Family};
 use crate::cdp;
@@ -361,8 +372,8 @@ impl CookieBridgeServer {
         })
     }
 
-    pub async fn serve_stdio(
-        mut self,
+    fn configure_runtime(
+        &mut self,
         dry_run: bool,
         profile: Option<PathBuf>,
         chromium: Option<PathBuf>,
@@ -380,11 +391,122 @@ impl CookieBridgeServer {
         self.dry_run = dry_run;
         self.profile = profile;
         self.chromium = chromium;
+        Ok(())
+    }
+
+    pub async fn serve_stdio(
+        mut self,
+        dry_run: bool,
+        profile: Option<PathBuf>,
+        chromium: Option<PathBuf>,
+    ) -> Result<()> {
+        self.configure_runtime(dry_run, profile, chromium)?;
         let service = self.serve(stdio()).await?;
         tracing::info!("cookie-bridge MCP server listening on stdio");
         service.waiting().await?;
         Ok(())
     }
+
+    pub async fn serve_http(
+        mut self,
+        host: &str,
+        port: u16,
+        api_key: Option<String>,
+        dry_run: bool,
+        profile: Option<PathBuf>,
+        chromium: Option<PathBuf>,
+    ) -> Result<()> {
+        self.configure_runtime(dry_run, profile, chromium)?;
+        let addr: SocketAddr = format!("{host}:{port}")
+            .parse()
+            .with_context(|| format!("invalid listen address {host}:{port}"))?;
+        let router = build_http_router(self, api_key);
+        let listener = tokio::net::TcpListener::bind(addr)
+            .await
+            .with_context(|| format!("binding Streamable HTTP MCP server on {addr}"))?;
+        tracing::info!("cookie-bridge Streamable HTTP MCP server listening on http://{addr}/mcp");
+        axum::serve(listener, router)
+            .await
+            .context("running Streamable HTTP MCP server")?;
+        Ok(())
+    }
+}
+
+/// Build the Axum router exposing `/health` and Streamable HTTP `/mcp`.
+pub fn build_http_router(server: CookieBridgeServer, api_key: Option<String>) -> Router {
+    let api_key = api_key
+        .map(|k| k.trim().to_string())
+        .filter(|k| !k.is_empty());
+
+    let mcp_service = StreamableHttpService::new(
+        move || Ok(server.clone()),
+        Arc::new(LocalSessionManager::default()),
+        StreamableHttpServerConfig::default(),
+    );
+
+    let mcp_router = Router::new().nest_service("/mcp", mcp_service);
+    let mcp_router = if let Some(expected_key) = api_key {
+        mcp_router.layer(middleware::from_fn_with_state(
+            Arc::new(expected_key),
+            require_api_key,
+        ))
+    } else {
+        mcp_router
+    };
+
+    Router::new()
+        .route("/health", get(health_handler))
+        .merge(mcp_router)
+}
+
+async fn health_handler() -> Json<serde_json::Value> {
+    Json(serde_json::json!({
+        "status": "ok",
+        "service": env!("CARGO_PKG_NAME"),
+        "version": env!("CARGO_PKG_VERSION"),
+    }))
+}
+
+async fn require_api_key(
+    State(expected): State<Arc<String>>,
+    request: Request,
+    next: Next,
+) -> Response {
+    let bearer = request
+        .headers()
+        .get(axum::http::header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| {
+            v.strip_prefix("Bearer ")
+                .or_else(|| v.strip_prefix("bearer "))
+        });
+    let header_key = request
+        .headers()
+        .get("x-api-key")
+        .and_then(|v| v.to_str().ok());
+
+    let provided = bearer.or(header_key);
+    if provided.is_some_and(|candidate| constant_time_eq(candidate.as_bytes(), expected.as_bytes()))
+    {
+        next.run(request).await
+    } else {
+        (
+            StatusCode::UNAUTHORIZED,
+            Json(serde_json::json!({ "error": "unauthorized" })),
+        )
+            .into_response()
+    }
+}
+
+fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 fn mcp_error(error: impl std::fmt::Display) -> ErrorData {
@@ -513,5 +635,97 @@ mod tests {
                 .0,
             -32602
         );
+    }
+
+    async fn spawn_http_server(api_key: Option<String>) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let router = build_http_router(server(), api_key);
+        tokio::spawn(async move {
+            let _ = axum::serve(listener, router).await;
+        });
+        format!("http://{addr}")
+    }
+
+    fn init_payload() -> serde_json::Value {
+        json!({
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {
+                "protocolVersion": "2025-03-26",
+                "capabilities": {},
+                "clientInfo": { "name": "test-client", "version": "0.1.0" }
+            }
+        })
+    }
+
+    #[tokio::test]
+    async fn http_health_and_unauthenticated_mcp_work() {
+        let base = spawn_http_server(None).await;
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+
+        let health = client.get(format!("{base}/health")).send().await.unwrap();
+        assert_eq!(health.status(), StatusCode::OK);
+        let body: serde_json::Value = health.json().await.unwrap();
+        assert_eq!(body["status"], "ok");
+        assert_eq!(body["service"], env!("CARGO_PKG_NAME"));
+
+        let init = client
+            .post(format!("{base}/mcp"))
+            .header("accept", "application/json, text/event-stream")
+            .json(&init_payload())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(init.status(), StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn http_mcp_enforces_api_key_while_health_stays_public() {
+        let base = spawn_http_server(Some("secret-token".to_string())).await;
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+
+        let health = client.get(format!("{base}/health")).send().await.unwrap();
+        assert_eq!(health.status(), StatusCode::OK);
+
+        let missing = client
+            .post(format!("{base}/mcp"))
+            .header("accept", "application/json, text/event-stream")
+            .json(&init_payload())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(missing.status(), StatusCode::UNAUTHORIZED);
+
+        let wrong = client
+            .post(format!("{base}/mcp"))
+            .header("accept", "application/json, text/event-stream")
+            .header("authorization", "Bearer wrong-token")
+            .json(&init_payload())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(wrong.status(), StatusCode::UNAUTHORIZED);
+
+        let bearer_ok = client
+            .post(format!("{base}/mcp"))
+            .header("accept", "application/json, text/event-stream")
+            .header("authorization", "Bearer secret-token")
+            .json(&init_payload())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(bearer_ok.status(), StatusCode::OK);
+
+        let header_ok = client
+            .post(format!("{base}/mcp"))
+            .header("accept", "application/json, text/event-stream")
+            .header("x-api-key", "secret-token")
+            .json(&init_payload())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(header_ok.status(), StatusCode::OK);
     }
 }
