@@ -386,6 +386,7 @@ enum McpTransport {
 }
 
 #[derive(Debug, Args)]
+#[allow(clippy::struct_excessive_bools)]
 struct McpArgs {
     /// MCP transport mode (`stdio` or `http`)
     #[arg(long, value_enum, default_value_t = McpTransport::Stdio)]
@@ -402,6 +403,15 @@ struct McpArgs {
     /// Optional Bearer / X-API-Key required on `/mcp` in Streamable HTTP mode
     #[arg(long, env = "MCP_API_KEY")]
     api_key: Option<String>,
+    /// Allow binding to a non-loopback host without `MCP_API_KEY` (unsafe; default: false)
+    #[arg(long, env = "MCP_ALLOW_UNAUTHENTICATED", default_value_t = false)]
+    allow_unauthenticated: bool,
+    /// Additional comma-separated allowed Origin headers for browser/DNS-rebinding protection
+    #[arg(long, env = "MCP_ALLOWED_ORIGINS", value_delimiter = ',')]
+    allowed_origins: Vec<String>,
+    /// Allow remote `ssh://` endpoints in MCP `sync_cookies` without an explicit launch scope
+    #[arg(long, env = "COOKIE_BRIDGE_ALLOW_REMOTE_SYNC", default_value_t = false)]
+    allow_remote_sync: bool,
     /// Allow an exact hostname (repeatable, requires --from and --to)
     #[arg(long, requires_all = ["from", "to"])]
     domain: Vec<String>,
@@ -713,21 +723,24 @@ fn print_results(results: Vec<sync::DomainResult>, json: bool) -> Result<()> {
 
 async fn mcp_command(args: McpArgs, config_path: Option<&std::path::Path>) -> Result<()> {
     let (_, settings) = load_settings(config_path, &args.runtime)?;
-    let mut server = mcp::CookieBridgeServer::new(settings);
+    let mut server =
+        mcp::CookieBridgeServer::new(settings).with_remote_sync(args.allow_remote_sync);
     if !args.domain.is_empty() {
         server = server.with_allowlists(args.domain, args.from, args.to)?;
     }
     let use_http = args.http || args.transport == McpTransport::Http;
     if use_http {
         server
-            .serve_http(
-                &args.host,
-                args.port,
-                args.api_key,
-                args.dry_run,
-                args.runtime.profile,
-                args.runtime.chromium,
-            )
+            .serve_http_with_options(mcp::HttpServeOptions {
+                host: args.host,
+                port: args.port,
+                api_key: args.api_key,
+                allow_unauthenticated: args.allow_unauthenticated,
+                allowed_origins: args.allowed_origins,
+                dry_run: args.dry_run,
+                profile: args.runtime.profile,
+                chromium: args.runtime.chromium,
+            })
             .await
     } else {
         server
