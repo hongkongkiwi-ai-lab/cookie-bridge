@@ -84,7 +84,7 @@ futures-util = "0.3"
 hkdf = { version = "0.12", optional = true }
 hmac = { version = "0.12", optional = true }
 ml-kem = { version = "0.3", optional = true }
-rand = { version = "0.8", optional = true }
+rand = { version = "0.10", optional = true }
 axum = { version = "0.8", default-features = false, features = ["http1", "json", "tokio"] }
 reqwest = { version = "0.13", default-features = false, features = ["json", "rustls", "socks"] }
 rmcp = { version = "3.11", default-features = false, features = [
