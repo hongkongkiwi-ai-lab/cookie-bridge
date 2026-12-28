@@ -1,6 +1,8 @@
 //! Orchestration: select source and target, extract cookies, and sync.
 
 use std::net::Ipv4Addr;
+#[cfg(feature = "remote-sync")]
+use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -103,11 +105,18 @@ pub async fn run(settings: &Settings, request: SyncRequest) -> Result<Vec<Domain
     let source_browser = if source_is_cdp {
         None
     } else {
-        let source = browser::resolve(
-            request.from.as_deref(),
-            request.source_profile.as_deref(),
-            request.source_binary.as_deref(),
-        )?;
+        let from = request.from.clone();
+        let source_profile = request.source_profile.clone();
+        let source_binary = request.source_binary.clone();
+        let source = tokio::task::spawn_blocking(move || {
+            browser::resolve(
+                from.as_deref(),
+                source_profile.as_deref(),
+                source_binary.as_deref(),
+            )
+        })
+        .await
+        .context("browser resolution task failed")??;
         if !source.can_source() {
             bail!(
                 "{} has no readable cookie store; pass --source-profile or choose another --from",
@@ -148,11 +157,18 @@ pub async fn run(settings: &Settings, request: SyncRequest) -> Result<Vec<Domain
         }
         (TargetKind::Cdp, None)
     } else {
-        let target = browser::resolve(
-            Some(to),
-            request.target_profile.as_deref(),
-            request.target_binary.as_deref(),
-        )?;
+        let to_owned = to.to_string();
+        let target_profile = request.target_profile.clone();
+        let target_binary = request.target_binary.clone();
+        let target = tokio::task::spawn_blocking(move || {
+            browser::resolve(
+                Some(&to_owned),
+                target_profile.as_deref(),
+                target_binary.as_deref(),
+            )
+        })
+        .await
+        .context("target browser resolution task failed")??;
         if !request.write_profile {
             bail!(
                 "refusing to modify {} without --write-profile; close the browser first and re-run",
@@ -239,16 +255,28 @@ pub async fn run(settings: &Settings, request: SyncRequest) -> Result<Vec<Domain
             Family::Firefox => {
                 let profile = source
                     .profile
-                    .as_deref()
+                    .clone()
                     .context("source Firefox browser has no profile")?;
-                firefox::read_cookies(profile, &domains, &settings.blocked_domains)?
+                let domains_clone = domains.clone();
+                let blocked_domains = settings.blocked_domains.clone();
+                tokio::task::spawn_blocking(move || {
+                    firefox::read_cookies(&profile, &domains_clone, &blocked_domains)
+                })
+                .await
+                .context("Firefox cookie read task failed")??
             }
             Family::Safari => {
                 let cookie_file = source
                     .profile
-                    .as_deref()
+                    .clone()
                     .context("source Safari browser has no cookie file")?;
-                safari::read_cookies(cookie_file, &domains, &settings.blocked_domains)?
+                let domains_clone = domains.clone();
+                let blocked_domains = settings.blocked_domains.clone();
+                tokio::task::spawn_blocking(move || {
+                    safari::read_cookies(&cookie_file, &domains_clone, &blocked_domains)
+                })
+                .await
+                .context("Safari cookie read task failed")??
             }
         }
     };
@@ -318,7 +346,12 @@ pub async fn run(settings: &Settings, request: SyncRequest) -> Result<Vec<Domain
             if all.is_empty() {
                 bail!("no cookies found for the requested domains");
             }
-            let written = target_firefox::write_profile(&target, &all)?;
+            let target_for_write = target.clone();
+            let written = tokio::task::spawn_blocking(move || {
+                target_firefox::write_profile(&target_for_write, &all)
+            })
+            .await
+            .context("Firefox profile write task failed")??;
             Ok(landing
                 .into_iter()
                 .map(|request| {
@@ -457,7 +490,18 @@ pub async fn export_cookies_bundle(
     raw_domains: &[String],
 ) -> Result<crate::remote_proto::CookieBundle> {
     let domains = crate::remote_proto::validate_domains(raw_domains, &settings.blocked_domains)?;
-    let source = browser::resolve(from, source_profile, source_binary)?;
+    let from_owned = from.map(str::to_string);
+    let profile_owned = source_profile.map(Path::to_path_buf);
+    let binary_owned = source_binary.map(Path::to_path_buf);
+    let source = tokio::task::spawn_blocking(move || {
+        browser::resolve(
+            from_owned.as_deref(),
+            profile_owned.as_deref(),
+            binary_owned.as_deref(),
+        )
+    })
+    .await
+    .context("browser resolution task failed")??;
     if !source.can_source() {
         bail!(
             "{} has no readable cookie store; pass --source-profile or choose another --from",
@@ -500,16 +544,28 @@ pub async fn export_cookies_bundle(
         Family::Firefox => {
             let profile = source
                 .profile
-                .as_deref()
+                .clone()
                 .context("source Firefox browser has no profile")?;
-            firefox::read_cookies(profile, &domains, &settings.blocked_domains)?
+            let domains_clone = domains.clone();
+            let blocked_domains = settings.blocked_domains.clone();
+            tokio::task::spawn_blocking(move || {
+                firefox::read_cookies(&profile, &domains_clone, &blocked_domains)
+            })
+            .await
+            .context("Firefox cookie read task failed")??
         }
         Family::Safari => {
             let cookie_file = source
                 .profile
-                .as_deref()
+                .clone()
                 .context("source Safari browser has no cookie file")?;
-            safari::read_cookies(cookie_file, &domains, &settings.blocked_domains)?
+            let domains_clone = domains.clone();
+            let blocked_domains = settings.blocked_domains.clone();
+            tokio::task::spawn_blocking(move || {
+                safari::read_cookies(&cookie_file, &domains_clone, &blocked_domains)
+            })
+            .await
+            .context("Safari cookie read task failed")??
         }
     };
 
@@ -573,7 +629,18 @@ pub async fn import_cookies_bundle(
     let (target_kind, target_browser) = if to_str.eq_ignore_ascii_case("diting") {
         (TargetKind::Diting, None)
     } else {
-        let target = browser::resolve(Some(to_str), target_profile, target_binary)?;
+        let to_owned = to_str.to_string();
+        let profile_owned = target_profile.map(Path::to_path_buf);
+        let binary_owned = target_binary.map(Path::to_path_buf);
+        let target = tokio::task::spawn_blocking(move || {
+            browser::resolve(
+                Some(&to_owned),
+                profile_owned.as_deref(),
+                binary_owned.as_deref(),
+            )
+        })
+        .await
+        .context("target browser resolution task failed")??;
         if !write_profile {
             bail!(
                 "refusing to modify {} without --write-profile; close the browser first and re-run",
@@ -622,7 +689,12 @@ pub async fn import_cookies_bundle(
             if accepted.is_empty() {
                 bail!("no accepted cookies to write");
             }
-            let written = target_firefox::write_profile(&target, &accepted)?;
+            let target_for_write = target.clone();
+            let written = tokio::task::spawn_blocking(move || {
+                target_firefox::write_profile(&target_for_write, &accepted)
+            })
+            .await
+            .context("Firefox profile write task failed")??;
             let results = landing
                 .into_iter()
                 .map(|req| {
